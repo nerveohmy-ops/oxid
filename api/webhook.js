@@ -80,7 +80,7 @@ export default async function handler(req, res) {
       const welcomeText =
         '<b>OXID</b> · 18+\n\n' +
         'Каталог жидкостей, одноразок, POD-систем, картриджей и паучей.\n' +
-        'Связь с менеджером: @dybriansik' +
+        'Связь с менеджером: @shaamaannn' +
         roleLine +
         '\n\nНажмите кнопку ниже, чтобы открыть каталог:';
 

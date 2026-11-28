@@ -25,10 +25,10 @@ export default function ProfileView({
   const isDevLocal = isLocalDevEnvironment();
   const isAdmin = canManageCatalog(role);
   const managerUsername =
-    (settings?.managerUsername || 'dybriansik').replace(/^@+/, '').trim() || 'dybriansik';
+    (settings?.managerUsername || 'shaamaannn').replace(/^@+/, '').trim() || 'shaamaannn';
   const meetupNote =
     settings?.meetupNote ||
-    'Только личная встреча · оплата при получении или через менеджера @dybriansik';
+    'Только личная встреча · оплата при получении или через менеджера @shaamaannn';
 
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-4 py-6 space-y-5">

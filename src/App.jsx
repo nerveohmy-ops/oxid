@@ -83,7 +83,7 @@ export default function App() {
   const role = resolveUserRole(tgUser, devRoleOverride, serverRole);
   const isAdmin = canManageCatalog(role);
   const managerUsername =
-    (settings?.managerUsername || 'dybriansik').replace(/^@+/, '').trim() || 'dybriansik';
+    (settings?.managerUsername || 'shaamaannn').replace(/^@+/, '').trim() || 'shaamaannn';
 
   const [activeTab, setActiveTab] = useState('catalog');
   const [activeCategory, setActiveCategory] = useState('all');

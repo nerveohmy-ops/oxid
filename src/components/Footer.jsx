@@ -2,8 +2,8 @@ import React from 'react';
 import { MessageCircle } from 'lucide-react';
 import { haptic, openManagerChat } from '../utils/telegram';
 
-export default function Footer({ onGoHome, managerUsername = 'dybriansik' }) {
-  const cleanHandle = (managerUsername || 'dybriansik').replace(/^@+/, '').trim() || 'dybriansik';
+export default function Footer({ onGoHome, managerUsername = 'shaamaannn' }) {
+  const cleanHandle = (managerUsername || 'shaamaannn').replace(/^@+/, '').trim() || 'shaamaannn';
 
   const handleClick = () => {
     haptic.light();

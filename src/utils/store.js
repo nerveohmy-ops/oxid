@@ -3,14 +3,14 @@
 const STORAGE_KEYS = {
   PRODUCTS: 'oxid_products_v1',
   INFO_ITEMS: 'oxid_info_items_v1',
-  SETTINGS: 'oxid_settings_v1',
+  SETTINGS: 'oxid_settings_v2',
   CART: 'oxid_cart_v1',
   FAVORITES: 'oxid_favorites_v1'
 };
 
 export const DEFAULT_SETTINGS = {
-  managerUsername: 'dybriansik',
-  meetupNote: 'Только личная встреча · оплата при получении или через менеджера @dybriansik'
+  managerUsername: 'shaamaannn',
+  meetupNote: 'Только личная встреча · оплата при получении или через менеджера @shaamaannn'
 };
 
 export const loadJson = (key, fallback) => {

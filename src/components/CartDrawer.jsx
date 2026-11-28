@@ -41,10 +41,10 @@ export default function CartDrawer({
   if (!isOpen) return null;
 
   const managerUsername =
-    (settings?.managerUsername || 'dybriansik').replace(/^@+/, '').trim() || 'dybriansik';
+    (settings?.managerUsername || 'shaamaannn').replace(/^@+/, '').trim() || 'shaamaannn';
   const meetupNote =
     settings?.meetupNote ||
-    'Только личная встреча · оплата при получении или через менеджера @dybriansik';
+    'Только личная встреча · оплата при получении или через менеджера @shaamaannn';
 
   const subtotal = items.reduce((sum, item) => sum + Number(item.product.price || 0) * item.quantity, 0);
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);

@@ -71,19 +71,19 @@ export default function AdminPanel({
   const [isSavingInfo, setIsSavingInfo] = useState(false);
   const [confirmDeleteInfoId, setConfirmDeleteInfoId] = useState(null);
 
-  const [managerUserInput, setManagerUserInput] = useState(settings.managerUsername || 'dybriansik');
+  const [managerUserInput, setManagerUserInput] = useState(settings.managerUsername || 'shaamaannn');
   const [meetupNoteInput, setMeetupNoteInput] = useState(
-    settings.meetupNote || 'Только личная встреча · оплата при получении или через менеджера @dybriansik'
+    settings.meetupNote || 'Только личная встреча · оплата при получении или через менеджера @shaamaannn'
   );
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [settingsError, setSettingsError] = useState('');
   const [backupNotice, setBackupNotice] = useState('');
 
   useEffect(() => {
-    setManagerUserInput(settings.managerUsername || 'dybriansik');
+    setManagerUserInput(settings.managerUsername || 'shaamaannn');
     setMeetupNoteInput(
       settings.meetupNote ||
-        'Только личная встреча · оплата при получении или через менеджера @dybriansik'
+        'Только личная встреча · оплата при получении или через менеджера @shaamaannn'
     );
   }, [settings.managerUsername, settings.meetupNote]);
 
@@ -795,7 +795,7 @@ export default function AdminPanel({
                 type="text"
                 value={managerUserInput}
                 onChange={(e) => setManagerUserInput(e.target.value)}
-                placeholder="dybriansik"
+                placeholder="shaamaannn"
                 className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
               />
             </div>

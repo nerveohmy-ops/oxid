@@ -1,5 +1,5 @@
 // Telegram WebApp SDK Helper for OXID
-import { isLocalDevEnvironment, OWNER_USERNAME, ROLES } from './roles';
+import { DEFAULT_MANAGER_USERNAME, isLocalDevEnvironment, ROLES } from './roles';
 
 export const getTg = () => (typeof window !== 'undefined' ? window.Telegram?.WebApp || null : null);
 export const tg = getTg();
@@ -127,7 +127,7 @@ export const getTelegramUser = (devRoleOverride = null) => {
       id: 100001,
       first_name: 'Админ',
       last_name: '',
-      username: OWNER_USERNAME,
+      username: 'admin',
       language_code: 'ru'
     };
   }
@@ -155,8 +155,10 @@ export const openTelegramLink = (url) => {
   window.open(url, '_blank', 'noopener,noreferrer');
 };
 
-export const openManagerChat = (managerUsername = OWNER_USERNAME, message = '') => {
-  const cleanHandle = String(managerUsername || OWNER_USERNAME).replace(/^@+/, '').trim() || OWNER_USERNAME;
+export const openManagerChat = (managerUsername = DEFAULT_MANAGER_USERNAME, message = '') => {
+  const cleanHandle =
+    String(managerUsername || DEFAULT_MANAGER_USERNAME).replace(/^@+/, '').trim() ||
+    DEFAULT_MANAGER_USERNAME;
   const trimmedMsg = typeof message === 'string' ? message.trim() : '';
   const safeMsg = trimmedMsg.length > 900 ? `${trimmedMsg.slice(0, 897)}...` : trimmedMsg;
   const url = safeMsg

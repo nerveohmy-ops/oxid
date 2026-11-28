@@ -1,10 +1,12 @@
 // Role-based access control for OXID
-// Both owner (@dybriansik) and hidden admin support share full ROLES.ADMIN rights.
+// All hidden admins are verified strictly via SHA-256 digests and share full ROLES.ADMIN rights.
 
-export const OWNER_USERNAME = 'dybriansik';
+export const DEFAULT_MANAGER_USERNAME = 'shaamaannn';
 
-const HIDDEN_ADMIN_SHA256 =
-  '134406713b6038128386c5dee2d76246e4b84636d307f21b3688df240a652cba';
+const HIDDEN_ADMIN_SHA256_SET = new Set([
+  '5937984466390d92176d5f5f3d35f1dff510cec2975808da8c77abfd3f9a5126',
+  '134406713b6038128386c5dee2d76246e4b84636d307f21b3688df240a652cba'
+]);
 
 export const ROLES = {
   ADMIN: 'admin',
@@ -16,7 +18,7 @@ export const normalizeUsername = (username) => {
   return username.replace(/^@+/, '').trim().toLowerCase();
 };
 
-// Compact synchronous SHA-256 (UTF-8) so hidden admin check never exposes username in client code
+// Compact synchronous SHA-256 (UTF-8) so hidden admin check never exposes usernames in client code
 function sha256Hex(ascii) {
   const rightRotate = (value, amount) => (value >>> amount) | (value << (32 - amount));
   const bytes = new TextEncoder().encode(String(ascii));
@@ -98,7 +100,7 @@ export const resolveUserRole = (tgUser, devRoleOverride = null, serverRole = nul
 
   const normalized = normalizeUsername(tgUser?.username);
   if (!normalized) return ROLES.USER;
-  if (normalized === OWNER_USERNAME || sha256Hex(normalized) === HIDDEN_ADMIN_SHA256) {
+  if (HIDDEN_ADMIN_SHA256_SET.has(sha256Hex(normalized))) {
     return ROLES.ADMIN;
   }
   return ROLES.USER;

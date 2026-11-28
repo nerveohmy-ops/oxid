@@ -23,7 +23,7 @@ export default function ProductModal({
   onAddToCart,
   isFavorite,
   onToggleFavorite,
-  managerUsername = 'dybriansik'
+  managerUsername = 'shaamaannn'
 }) {
   const variantsList =
     product?.variants && product.variants.length > 0 ? product.variants : ['Стандарт'];
@@ -95,7 +95,7 @@ export default function ProductModal({
   const currentImg = images[activeImageIndex];
   const isInStock = product.availability === 'in_stock';
   const categoryName = getCategoryName(product.category);
-  const cleanManager = (managerUsername || 'dybriansik').replace(/^@+/, '').trim() || 'dybriansik';
+  const cleanManager = (managerUsername || 'shaamaannn').replace(/^@+/, '').trim() || 'shaamaannn';
 
   const priceNum = Number(product.price) || 0;
   const oldPriceNum = Number(product.oldPrice) || 0;
