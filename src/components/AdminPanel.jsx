@@ -217,8 +217,9 @@ export default function AdminPanel({
       setProductError('Укажите название позиции.');
       return;
     }
-    if (!Number.isFinite(price) || price <= 0) {
-      setProductError('Укажите корректную цену.');
+    const normalizedPrice = editingProduct.price === '' ? 0 : price;
+    if (!Number.isFinite(normalizedPrice) || normalizedPrice < 0) {
+      setProductError('Укажите корректную цену (0 = по запросу).');
       return;
     }
 
@@ -228,7 +229,7 @@ export default function AdminPanel({
       .filter(Boolean);
     const combinedVariants = Array.from(
       new Set([...editingProduct.variants, ...customList])
-    ).slice(0, 20);
+    ).slice(0, 30);
     const finalVariants = combinedVariants.length > 0 ? combinedVariants : ['Стандарт'];
 
     const details = editingProduct.detailsText
@@ -242,7 +243,7 @@ export default function AdminPanel({
       brand: editingProduct.brand.trim(),
       category: editingProduct.category,
       availability: editingProduct.availability,
-      price: Math.round(price),
+      price: Math.round(normalizedPrice),
       oldPrice: oldPrice && oldPrice > price ? Math.round(oldPrice) : null,
       variants: finalVariants,
       images: editingProduct.images,
@@ -944,16 +945,15 @@ export default function AdminPanel({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] text-[#8f98a8]">Цена (₽) *</label>
+                  <label className="text-[11px] text-[#8f98a8]">Цена (₽, 0 = по запросу)</label>
                   <input
                     type="number"
-                    min="1"
-                    required
+                    min="0"
                     value={editingProduct.price}
                     onChange={(e) =>
                       setEditingProduct((prev) => ({ ...prev, price: e.target.value }))
                     }
-                    placeholder="550"
+                    placeholder="0 (по запросу)"
                     className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
                   />
                 </div>

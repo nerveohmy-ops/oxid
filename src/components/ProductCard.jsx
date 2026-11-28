@@ -137,7 +137,13 @@ function ProductCard({
 
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="min-w-0 flex flex-wrap items-baseline gap-1.5">
-            <span className="text-[15px] font-bold tracking-tight tabular-nums text-white">
+            <span
+              className={`tabular-nums leading-tight ${
+                priceNum > 0
+                  ? 'text-[15px] font-bold tracking-tight text-white'
+                  : 'text-xs font-semibold text-[#cbd5e1]'
+              }`}
+            >
               {formatPrice(priceNum)}
             </span>
             {hasDiscount && (

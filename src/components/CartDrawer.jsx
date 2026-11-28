@@ -48,6 +48,13 @@ export default function CartDrawer({
 
   const subtotal = items.reduce((sum, item) => sum + Number(item.product.price || 0) * item.quantity, 0);
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  const hasPricedItems = items.some((item) => Number(item.product.price || 0) > 0);
+  const hasUnpricedItems = items.some((item) => Number(item.product.price || 0) <= 0);
+  const totalLabel = !hasPricedItems
+    ? 'По запросу'
+    : hasUnpricedItems
+    ? `${formatPrice(subtotal)} + по запросу`
+    : formatPrice(subtotal);
 
   const buildOrderMessage = () => {
     const lines = [
@@ -55,12 +62,13 @@ export default function CartDrawer({
       ''
     ];
     items.forEach((item, index) => {
-      const lineTotal = Number(item.product.price || 0) * item.quantity;
+      const unitPrice = Number(item.product.price || 0);
+      const linePriceLabel = unitPrice > 0 ? formatPrice(unitPrice * item.quantity) : 'по запросу';
       lines.push(
-        `${index + 1}. ${item.product.name} (${item.variant}) × ${item.quantity} — ${formatPrice(lineTotal)}`
+        `${index + 1}. ${item.product.name} (${item.variant}) × ${item.quantity} — ${linePriceLabel}`
       );
     });
-    lines.push('', `Итого: ${formatPrice(subtotal)}`);
+    lines.push('', `Итого: ${totalLabel}`);
     if (comment.trim()) {
       lines.push(`Комментарий: ${comment.trim()}`);
     }
@@ -258,7 +266,7 @@ export default function CartDrawer({
 
             <div className="flex items-center justify-between text-sm pt-1">
               <span className="text-[#7e8696] text-xs uppercase tracking-wider">Итого</span>
-              <span className="tabular-nums font-bold text-white text-base">{formatPrice(subtotal)}</span>
+              <span className="tabular-nums font-bold text-white text-base">{totalLabel}</span>
             </div>
 
             <div className="space-y-2">

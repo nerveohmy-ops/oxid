@@ -68,7 +68,7 @@ function validateProductPayload(p) {
   }
 
   const price = Number(p.price);
-  if (!Number.isFinite(price) || price <= 0 || price > 100000000) {
+  if (!Number.isFinite(price) || price < 0 || price > 100000000) {
     return { error: 'Invalid product price' };
   }
 
@@ -90,7 +90,7 @@ function validateProductPayload(p) {
   const rawVariants = p.variants !== undefined ? p.variants : p.sizes;
   if (rawVariants !== undefined) {
     if (!Array.isArray(rawVariants)) return { error: 'variants must be an array' };
-    if (rawVariants.length > 20) return { error: 'Too many variants (max 20)' };
+    if (rawVariants.length > 30) return { error: 'Too many variants (max 30)' };
     const cleaned = [];
     for (const rawVar of rawVariants) {
       if (typeof rawVar !== 'string' && typeof rawVar !== 'number') {

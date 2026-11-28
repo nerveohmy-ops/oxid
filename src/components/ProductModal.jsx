@@ -132,10 +132,11 @@ export default function ProductModal({
 
   const handleDirectBuy = () => {
     haptic.medium();
+    const priceLabel = priceNum > 0 ? formatPrice(priceNum * quantity) : 'уточнить стоимость';
     const msg = [
       'Привет! Хочу забрать позицию в OXID (личная встреча):',
       '',
-      `• ${product.name} (${selectedVariant}) × ${quantity} — ${formatPrice(priceNum * quantity)}`
+      `• ${product.name} (${selectedVariant}) × ${quantity} — ${priceLabel}`
     ].join('\n');
     openManagerChat(cleanManager, msg);
   };
@@ -432,7 +433,11 @@ export default function ProductModal({
             ) : (
               <>
                 <ShoppingBag className="w-4 h-4" />
-                <span>В корзину · {formatPrice(priceNum * quantity)}</span>
+                <span>
+                  {priceNum > 0
+                    ? `В корзину · ${formatPrice(priceNum * quantity)}`
+                    : 'В корзину · По запросу'}
+                </span>
               </>
             )}
           </button>

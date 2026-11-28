@@ -56,7 +56,9 @@ export const store = {
 };
 
 export const formatPrice = (val) => {
-  return new Intl.NumberFormat('ru-RU').format(Number(val) || 0) + ' ₽';
+  const num = Number(val) || 0;
+  if (num <= 0) return 'По запросу';
+  return new Intl.NumberFormat('ru-RU').format(num) + ' ₽';
 };
 
 export const reconcileCartWithProducts = (cartItems, serverProducts) => {
