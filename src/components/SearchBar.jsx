@@ -12,6 +12,9 @@ export default function SearchBar({
   onAvailabilityChange,
   activeCategory,
   onSelectCategory,
+  brands = [],
+  activeBrand = 'all',
+  onSelectBrand,
   sortBy,
   onSortChange,
   minPrice,
@@ -60,7 +63,7 @@ export default function SearchBar({
               autoFocus
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Название, бренд, вкус (HQD, Lost Mary, Darkside, XROS...)"
+              placeholder="Название, бренд, вкус (HQD, Lost Mary, Husky, XROS...)"
               className="w-full bg-[#06070a] border border-white/15 focus:border-white/50 text-white text-xs pl-10 pr-10 py-3 rounded-xl outline-none placeholder-[#5b6475] transition-colors"
             />
             {searchQuery && (
@@ -133,6 +136,50 @@ export default function SearchBar({
               })}
             </div>
           </div>
+
+          {brands.length > 0 && (
+            <div className="space-y-2">
+              <span className="text-[11px] uppercase tracking-wider text-[#7e8696] block">
+                Бренд
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.select();
+                    onSelectBrand?.('all');
+                  }}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs border transition-all cursor-pointer ${
+                    activeBrand === 'all'
+                      ? 'chrome-btn font-semibold border-white'
+                      : 'bg-[#06070a] text-[#8f98a8] border-white/12 hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  Все
+                </button>
+                {brands.map((brand) => {
+                  const isActive = activeBrand === brand;
+                  return (
+                    <button
+                      key={brand}
+                      type="button"
+                      onClick={() => {
+                        haptic.select();
+                        onSelectBrand?.(brand);
+                      }}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs border transition-all cursor-pointer ${
+                        isActive
+                          ? 'chrome-btn font-semibold border-white'
+                          : 'bg-[#06070a] text-[#8f98a8] border-white/12 hover:border-white/30 hover:text-white'
+                      }`}
+                    >
+                      {brand}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div className="space-y-1.5">

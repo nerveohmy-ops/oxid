@@ -87,6 +87,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState('catalog');
   const [activeCategory, setActiveCategory] = useState('all');
+  const [activeBrand, setActiveBrand] = useState('all');
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('newest');
@@ -261,6 +262,30 @@ export default function App() {
     };
   }, [selectedProduct, cartOpen]);
 
+  const brands = useMemo(() => {
+    const set = new Set();
+    for (const p of products) {
+      const b = String(p?.brand || '').trim();
+      if (b) set.add(b);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [products]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = {};
+    for (const p of products) {
+      const cat = p?.category || 'liquids';
+      counts[cat] = (counts[cat] || 0) + 1;
+    }
+    return counts;
+  }, [products]);
+
+  useEffect(() => {
+    if (activeBrand !== 'all' && !brands.includes(activeBrand)) {
+      setActiveBrand('all');
+    }
+  }, [brands, activeBrand]);
+
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const min = minPrice !== '' ? Number(minPrice) : null;
@@ -268,6 +293,7 @@ export default function App() {
 
     const list = products.filter((p) => {
       if (activeCategory !== 'all' && p.category !== activeCategory) return false;
+      if (activeBrand !== 'all' && String(p.brand || '').trim() !== activeBrand) return false;
       if (availabilityFilter !== 'all' && p.availability !== availabilityFilter) return false;
 
       if (query) {
@@ -296,10 +322,19 @@ export default function App() {
     }
 
     return sorted;
-  }, [products, activeCategory, availabilityFilter, searchQuery, sortBy, minPrice, maxPrice]);
+  }, [products, activeCategory, activeBrand, availabilityFilter, searchQuery, sortBy, minPrice, maxPrice]);
+
+  const hasActiveFilters =
+    activeCategory !== 'all' ||
+    activeBrand !== 'all' ||
+    availabilityFilter !== 'all' ||
+    Boolean(searchQuery.trim()) ||
+    minPrice !== '' ||
+    maxPrice !== '';
 
   const handleResetFilters = () => {
     setActiveCategory('all');
+    setActiveBrand('all');
     setAvailabilityFilter('all');
     setSearchQuery('');
     setSortBy('newest');
@@ -376,7 +411,7 @@ export default function App() {
 
   useEffect(() => {
     setVisibleCount(CATALOG_PAGE_SIZE);
-  }, [activeCategory, availabilityFilter, searchQuery, sortBy, minPrice, maxPrice]);
+  }, [activeCategory, activeBrand, availabilityFilter, searchQuery, sortBy, minPrice, maxPrice]);
 
   const visibleProducts = useMemo(
     () => filteredProducts.slice(0, visibleCount),
@@ -458,7 +493,7 @@ export default function App() {
     setSyncError('');
     setLocalSyncNotice('');
     try {
-      const BATCH_SIZE = 30;
+      const BATCH_SIZE = 10;
       let totalSynced = 0;
       let totalSkipped = 0;
       const queue = [...localUnsyncedProducts];
@@ -578,6 +613,9 @@ export default function App() {
         onAvailabilityChange={setAvailabilityFilter}
         activeCategory={activeCategory}
         onSelectCategory={setActiveCategory}
+        brands={brands}
+        activeBrand={activeBrand}
+        onSelectBrand={setActiveBrand}
         sortBy={sortBy}
         onSortChange={setSortBy}
         minPrice={minPrice}
@@ -624,6 +662,11 @@ export default function App() {
                 onAvailabilityChange={setAvailabilityFilter}
                 sortBy={sortBy}
                 onSortChange={setSortBy}
+                brands={brands}
+                activeBrand={activeBrand}
+                onSelectBrand={setActiveBrand}
+                categoryCounts={categoryCounts}
+                totalProducts={products.length}
               />
             </div>
 
@@ -697,6 +740,24 @@ export default function App() {
                 </div>
               ) : (
                 <>
+                  {hasActiveFilters && (
+                    <div className="mb-3 px-3 py-2 rounded-xl bg-[#0a0c11] border border-white/10 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[#8f98a8]">
+                        Найдено: <span className="font-mono-num font-bold text-white">{filteredProducts.length}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          haptic.light();
+                          handleResetFilters();
+                        }}
+                        className="text-white hover:text-[#cbd5e1] font-medium cursor-pointer"
+                      >
+                        Сбросить фильтры
+                      </button>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                     {visibleProducts.map((product) => (
                       <ProductCard

@@ -221,7 +221,10 @@ export default async function handler(req, res) {
 
   const auth = authenticateRequest(req, { maxAgeSec: getAdminInitDataMaxAgeSec() });
   if (!auth.ok) {
-    return res.status(401).json({ ok: false, error: 'Требуется авторизация через Telegram WebApp' });
+    return res.status(401).json({
+      ok: false,
+      error: 'Сессия Telegram устарела или недействительна — переоткройте мини-апп заново'
+    });
   }
 
   if (auth.role !== ROLES.ADMIN) {

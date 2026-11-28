@@ -61,6 +61,15 @@ export default function ProductModal({
   }, [product?.id]);
 
   useEffect(() => {
+    if (!product || zoomOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [product, zoomOpen, onClose]);
+
+  useEffect(() => {
     if (!zoomOpen) return;
     const unregisterBack = registerBackHandler(() => setZoomOpen(false));
     const onKeyDown = (e) => {

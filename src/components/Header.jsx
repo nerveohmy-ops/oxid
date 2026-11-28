@@ -38,18 +38,17 @@ export default function Header({
     <header className="sticky top-0 z-40 bg-[#06070a]/85 backdrop-blur-xl border-b border-white/10">
       <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-3">
         {/* OXID Wordmark */}
-        <div
+        <button
+          type="button"
           onClick={handleLogoClick}
-          className="flex items-center gap-2 cursor-pointer group select-none active:opacity-75 transition-opacity"
-          role="button"
-          tabIndex={0}
+          className="flex items-center gap-2 cursor-pointer group select-none active:opacity-75 transition-opacity bg-transparent border-0 p-0"
           aria-label="Перейти на главный экран"
         >
           <SparkleMark />
           <span className="text-lg font-black tracking-[0.28em] leading-none font-oxid chrome-text">
             OXID
           </span>
-        </div>
+        </button>
 
         {/* Squircle Steel Actions */}
         <div className="flex items-center gap-2">

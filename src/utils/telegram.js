@@ -157,8 +157,10 @@ export const openTelegramLink = (url) => {
 
 export const openManagerChat = (managerUsername = OWNER_USERNAME, message = '') => {
   const cleanHandle = String(managerUsername || OWNER_USERNAME).replace(/^@+/, '').trim() || OWNER_USERNAME;
-  const url = message
-    ? `https://t.me/${cleanHandle}?text=${encodeURIComponent(message)}`
+  const trimmedMsg = typeof message === 'string' ? message.trim() : '';
+  const safeMsg = trimmedMsg.length > 900 ? `${trimmedMsg.slice(0, 897)}...` : trimmedMsg;
+  const url = safeMsg
+    ? `https://t.me/${cleanHandle}?text=${encodeURIComponent(safeMsg)}`
     : `https://t.me/${cleanHandle}`;
   openTelegramLink(url);
 };

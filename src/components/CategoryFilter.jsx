@@ -15,7 +15,12 @@ export default function CategoryFilter({
   availabilityFilter,
   onAvailabilityChange,
   sortBy,
-  onSortChange
+  onSortChange,
+  brands = [],
+  activeBrand = 'all',
+  onSelectBrand,
+  categoryCounts = {},
+  totalProducts = 0
 }) {
   const currentSortIndex = Math.max(
     0,
@@ -36,6 +41,7 @@ export default function CategoryFilter({
         <div className="flex items-center gap-1.5 min-w-max pb-0.5">
           {CATEGORIES.map((cat) => {
             const isActive = activeCategory === cat.id;
+            const count = cat.id === 'all' ? totalProducts : categoryCounts[cat.id] || 0;
 
             return (
               <button
@@ -45,13 +51,22 @@ export default function CategoryFilter({
                   haptic.select();
                   onSelectCategory(cat.id);
                 }}
-                className={`relative px-3.5 py-2 rounded-xl text-[11px] uppercase tracking-wider border transition-all cursor-pointer ${
+                className={`relative px-3.5 py-2 rounded-xl text-[11px] uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                   isActive
                     ? 'bg-[#151923] text-white font-semibold border-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
                     : 'bg-[#0a0c11] text-[#7e8696] border-white/10 hover:border-white/25 hover:text-[#d4d8e0]'
                 }`}
               >
                 <span>{cat.name}</span>
+                {totalProducts > 0 && (
+                  <span
+                    className={`font-mono-num text-[10px] ${
+                      isActive ? 'text-[#cbd5e1]' : 'text-[#5b6475]'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
                 {isActive && (
                   <span className="absolute inset-x-3 -bottom-px h-[2px] rounded-full bg-gradient-to-r from-transparent via-white to-transparent" />
                 )}
@@ -96,6 +111,51 @@ export default function CategoryFilter({
           <span>{currentSort.label}</span>
         </button>
       </div>
+
+      {/* Dynamic Brand Filter Strip (appears automatically when products have brands) */}
+      {brands.length > 0 && (
+        <div className="w-full overflow-x-auto no-scrollbar pt-0.5">
+          <div className="flex items-center gap-1.5 min-w-max">
+            <span className="text-[10px] uppercase tracking-wider text-[#64748b] mr-1">
+              Бренд:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                haptic.select();
+                onSelectBrand?.('all');
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                activeBrand === 'all'
+                  ? 'bg-white text-[#06070a] font-semibold border-white'
+                  : 'bg-[#0a0c11] text-[#848d9d] border-white/10 hover:border-white/30 hover:text-white'
+              }`}
+            >
+              Все
+            </button>
+            {brands.map((brand) => {
+              const isActive = activeBrand === brand;
+              return (
+                <button
+                  key={brand}
+                  type="button"
+                  onClick={() => {
+                    haptic.select();
+                    onSelectBrand?.(brand);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-[#06070a] font-semibold border-white'
+                      : 'bg-[#0a0c11] text-[#848d9d] border-white/10 hover:border-white/30 hover:text-white'
+                  }`}
+                >
+                  {brand}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

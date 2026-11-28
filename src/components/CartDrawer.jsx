@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Trash2,
@@ -28,6 +28,15 @@ export default function CartDrawer({
 }) {
   const [comment, setComment] = useState('');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -68,11 +77,11 @@ export default function CartDrawer({
     } catch {}
   };
 
-  const handleGoToManager = async () => {
+  const handleGoToManager = () => {
     haptic.medium();
     const text = buildOrderMessage();
     try {
-      await navigator.clipboard?.writeText(text);
+      navigator.clipboard?.writeText(text)?.catch?.(() => {});
     } catch {}
     openManagerChat(managerUsername, text);
   };

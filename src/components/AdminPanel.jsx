@@ -11,11 +11,12 @@ import {
   Check,
   Download,
   RefreshCw,
-  Search
+  Search,
+  Copy
 } from 'lucide-react';
 import { CATEGORIES, DEFAULT_VARIANTS, getCategoryName } from '../data/products';
 import { compressImageFile, formatPrice } from '../utils/store';
-import { haptic } from '../utils/telegram';
+import { haptic, registerBackHandler } from '../utils/telegram';
 
 const EMPTY_PRODUCT_FORM = {
   id: null,
@@ -28,7 +29,6 @@ const EMPTY_PRODUCT_FORM = {
   variants: ['20 мг'],
   customVariantsInput: '',
   images: [],
-  imageUrlInput: '',
   description: '',
   detailsText: ''
 };
@@ -61,12 +61,15 @@ export default function AdminPanel({
   const [productError, setProductError] = useState('');
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [togglingProductId, setTogglingProductId] = useState(null);
+  const [confirmDeleteProductId, setConfirmDeleteProductId] = useState(null);
 
   const [editingInfo, setEditingInfo] = useState(null);
   const [infoTitle, setInfoTitle] = useState('');
   const [infoContent, setInfoContent] = useState('');
   const [infoError, setInfoError] = useState('');
   const [isSavingInfo, setIsSavingInfo] = useState(false);
+  const [confirmDeleteInfoId, setConfirmDeleteInfoId] = useState(null);
 
   const [managerUserInput, setManagerUserInput] = useState(settings.managerUsername || 'dybriansik');
   const [meetupNoteInput, setMeetupNoteInput] = useState(
@@ -84,23 +87,29 @@ export default function AdminPanel({
     );
   }, [settings.managerUsername, settings.meetupNote]);
 
-  const openNewProductForm = () => {
-    haptic.light();
-    setProductError('');
-    setEditingProduct({ ...EMPTY_PRODUCT_FORM });
-  };
+  // Telegram BackButton + Escape for product editor modal
+  useEffect(() => {
+    if (!editingProduct) return;
+    const unregisterBack = registerBackHandler(() => setEditingProduct(null));
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setEditingProduct(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unregisterBack();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [Boolean(editingProduct)]);
 
-  const openEditProductForm = (p) => {
-    haptic.light();
-    setProductError('');
+  const buildFormFromProduct = (p, { asCopy = false } = {}) => {
     const standardSet = new Set(DEFAULT_VARIANTS);
     const list = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : ['Стандарт'];
     const customVars = list.filter((v) => !standardSet.has(v));
     const selectedDefaults = list.filter((v) => standardSet.has(v));
 
-    setEditingProduct({
-      id: p.id,
-      name: p.name || '',
+    return {
+      id: asCopy ? null : p.id,
+      name: asCopy ? `${p.name || ''} (копия)`.trim() : p.name || '',
       brand: p.brand || '',
       category: p.category || 'liquids',
       availability: p.availability || 'in_stock',
@@ -108,11 +117,43 @@ export default function AdminPanel({
       oldPrice: p.oldPrice ? String(p.oldPrice) : '',
       variants: selectedDefaults,
       customVariantsInput: customVars.join(', '),
-      images: p.images || [],
-      imageUrlInput: '',
+      images: Array.isArray(p.images) ? p.images : [],
       description: p.description || '',
       detailsText: (p.details || []).join('\n')
+    };
+  };
+
+  const openNewProductForm = () => {
+    haptic.light();
+    setProductError('');
+    setConfirmDeleteProductId(null);
+    setEditingProduct({ ...EMPTY_PRODUCT_FORM });
+  };
+
+  const openEditProductForm = (p) => {
+    haptic.light();
+    setProductError('');
+    setConfirmDeleteProductId(null);
+    setEditingProduct(buildFormFromProduct(p, { asCopy: false }));
+  };
+
+  const openDuplicateProductForm = (p) => {
+    haptic.light();
+    setProductError('');
+    setConfirmDeleteProductId(null);
+    setEditingProduct(buildFormFromProduct(p, { asCopy: true }));
+  };
+
+  const handleQuickToggleAvailability = async (p) => {
+    if (togglingProductId) return;
+    haptic.select();
+    const nextAvailability = p.availability === 'in_stock' ? 'pre_order' : 'in_stock';
+    setTogglingProductId(p.id);
+    await onSaveProduct({
+      ...p,
+      availability: nextAvailability
     });
+    setTogglingProductId(null);
   };
 
   const handleToggleVariant = (variant) => {
@@ -136,31 +177,24 @@ export default function AdminPanel({
       const compressed = [];
       for (const file of files) {
         if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await compressImageFile(file, 900, 0.78);
+        const dataUrl = await compressImageFile(file, 800, 0.75);
         compressed.push(dataUrl);
       }
-      setEditingProduct((prev) => ({
-        ...prev,
-        images: [...prev.images, ...compressed].slice(0, 10)
-      }));
-      haptic.success();
+      if (compressed.length === 0) {
+        setProductError('Выберите файлы изображений (JPG, PNG, WEBP).');
+      } else {
+        setEditingProduct((prev) => ({
+          ...prev,
+          images: [...prev.images, ...compressed].slice(0, 10)
+        }));
+        haptic.success();
+      }
     } catch {
       setProductError('Не удалось обработать фото. Попробуйте другое изображение.');
     } finally {
       setIsCompressing(false);
       e.target.value = '';
     }
-  };
-
-  const handleAddImageUrl = () => {
-    const url = editingProduct.imageUrlInput.trim();
-    if (!url) return;
-    haptic.light();
-    setEditingProduct((prev) => ({
-      ...prev,
-      images: [...prev.images, url].slice(0, 10),
-      imageUrlInput: ''
-    }));
   };
 
   const handleRemoveImage = (index) => {
@@ -218,6 +252,12 @@ export default function AdminPanel({
         ? products.find((p) => p.id === editingProduct.id)?.createdAt || new Date().toISOString()
         : new Date().toISOString()
     };
+
+    const estimatedBytes = new Blob([JSON.stringify(payload)]).size;
+    if (estimatedBytes > 3_500_000) {
+      setProductError('Слишком большой размер фото. Удалите пару изображений.');
+      return;
+    }
 
     setIsSavingProduct(true);
     const res = await onSaveProduct(payload);
@@ -407,6 +447,8 @@ export default function AdminPanel({
               type="button"
               onClick={() => {
                 haptic.select();
+                setConfirmDeleteProductId(null);
+                setConfirmDeleteInfoId(null);
                 setSection(tab.id);
               }}
               className={`px-4 py-2 rounded-xl text-xs border flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -456,64 +498,130 @@ export default function AdminPanel({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {filteredAdminProducts.map((p) => (
-                <div
-                  key={p.id}
-                  className="p-3.5 rounded-xl steel-panel flex items-center gap-3"
-                >
-                  <div
-                    onClick={() => onOpenProduct?.(p)}
-                    className="w-16 h-16 rounded-lg bg-[#121620] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer"
-                  >
-                    {p.images?.[0] ? (
-                      <img src={p.images[0]} alt={p.name} className="w-full h-full object-contain p-1" />
-                    ) : (
-                      <Package className="w-5 h-5 text-[#4b5563]" />
-                    )}
-                  </div>
+              {filteredAdminProducts.map((p) => {
+                const isConfirming = confirmDeleteProductId === p.id;
+                const isInStock = p.availability === 'in_stock';
+                const isToggling = togglingProductId === p.id;
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-[10px] text-[#7e8696]">
-                      <span>{getCategoryName(p.category)}</span>
-                      <span>·</span>
-                      <span className={p.availability === 'in_stock' ? 'text-emerald-400' : 'text-amber-300'}>
-                        {p.availability === 'in_stock' ? 'В наличии' : 'Под заказ'}
-                      </span>
+                return (
+                  <div
+                    key={p.id}
+                    className="p-3.5 rounded-xl steel-panel space-y-2.5"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div
+                        onClick={() => onOpenProduct?.(p)}
+                        className="w-16 h-16 rounded-lg bg-[#121620] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer"
+                      >
+                        {p.images?.[0] ? (
+                          <img src={p.images[0]} alt={p.name} className="w-full h-full object-contain p-1" />
+                        ) : (
+                          <Package className="w-5 h-5 text-[#4b5563]" />
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px] text-[#7e8696] truncate">
+                          <span>{getCategoryName(p.category)}</span>
+                          {p.brand && (
+                            <>
+                              <span>·</span>
+                              <span className="text-[#94a3b8]">{p.brand}</span>
+                            </>
+                          )}
+                        </div>
+                        <h4 className="text-xs font-semibold text-white truncate mt-0.5">{p.name}</h4>
+                        <div className="flex items-center gap-2 mt-1.5">
+                          <span className="text-xs font-mono-num font-bold text-white">{formatPrice(p.price)}</span>
+                          {p.oldPrice && (
+                            <span className="text-[10px] font-mono-num text-[#5b6475] line-through">
+                              {formatPrice(p.oldPrice)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <h4 className="text-xs font-semibold text-white truncate mt-0.5">{p.name}</h4>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-xs font-mono-num font-bold text-white">{formatPrice(p.price)}</span>
-                      {p.oldPrice && (
-                        <span className="text-[10px] font-mono-num text-[#5b6475] line-through">
-                          {formatPrice(p.oldPrice)}
+
+                    {/* Quick Action Bar: 1-tap Status Toggle + Duplicate / Edit / Confirm Delete */}
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/8">
+                      <button
+                        type="button"
+                        disabled={isToggling}
+                        onClick={() => handleQuickToggleAvailability(p)}
+                        className="px-2.5 py-1 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/35 text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        title="Нажмите, чтобы переключить наличие"
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isInStock ? 'bg-emerald-400' : 'bg-amber-300'
+                          }`}
+                        />
+                        <span className={isInStock ? 'text-emerald-300' : 'text-amber-200'}>
+                          {isToggling ? '...' : isInStock ? 'В наличии' : 'Под заказ'}
                         </span>
+                      </button>
+
+                      {isConfirming ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] text-[#cbd5e1]">Удалить?</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptic.medium();
+                              setConfirmDeleteProductId(null);
+                              onDeleteProduct(p.id);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-400/50 text-[11px] font-semibold text-red-200 hover:bg-red-500/35 cursor-pointer"
+                          >
+                            Да
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptic.light();
+                              setConfirmDeleteProductId(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#06070a] border border-white/12 text-[11px] text-[#94a3b8] hover:text-white cursor-pointer"
+                          >
+                            Нет
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openDuplicateProductForm(p)}
+                            aria-label="Дублировать"
+                            title="Дублировать (новый вкус/вариант)"
+                            className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditProductForm(p)}
+                            aria-label="Редактировать"
+                            className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              haptic.light();
+                              setConfirmDeleteProductId(p.id);
+                            }}
+                            aria-label="Удалить"
+                            className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-red-400/50 flex items-center justify-center text-[#94a3b8] hover:text-red-300 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditProductForm(p)}
-                      aria-label="Редактировать"
-                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        haptic.medium();
-                        onDeleteProduct(p.id);
-                      }}
-                      aria-label="Удалить"
-                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -528,6 +636,7 @@ export default function AdminPanel({
               onClick={() => {
                 haptic.light();
                 setInfoError('');
+                setConfirmDeleteInfoId(null);
                 setEditingInfo({ id: null });
                 setInfoTitle('');
                 setInfoContent('');
@@ -599,38 +708,68 @@ export default function AdminPanel({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {infoItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-4 rounded-xl steel-panel flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <h4 className="text-xs font-semibold text-white">{item.title}</h4>
-                    <p className="text-xs text-[#8f98a8] whitespace-pre-line">{item.content}</p>
+              {infoItems.map((item) => {
+                const isConfirming = confirmDeleteInfoId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 rounded-xl steel-panel flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <h4 className="text-xs font-semibold text-white">{item.title}</h4>
+                      <p className="text-xs text-[#8f98a8] whitespace-pre-line">{item.content}</p>
+                    </div>
+                    {isConfirming ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            haptic.medium();
+                            setConfirmDeleteInfoId(null);
+                            onDeleteInfoItem(item.id);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-400/50 text-[11px] font-semibold text-red-200 cursor-pointer"
+                        >
+                          Да
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteInfoId(null)}
+                          className="px-2.5 py-1 rounded-lg bg-[#06070a] border border-white/12 text-[11px] text-[#94a3b8] cursor-pointer"
+                        >
+                          Нет
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingInfo(item);
+                            setInfoTitle(item.title);
+                            setInfoContent(item.content);
+                            setInfoError('');
+                            setConfirmDeleteInfoId(null);
+                          }}
+                          className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            haptic.light();
+                            setConfirmDeleteInfoId(item.id);
+                          }}
+                          className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-red-400/50 flex items-center justify-center text-[#8f98a8] hover:text-red-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingInfo(item);
-                        setInfoTitle(item.title);
-                        setInfoContent(item.content);
-                        setInfoError('');
-                      }}
-                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteInfoItem(item.id)}
-                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -867,41 +1006,22 @@ export default function AdminPanel({
                 />
               </div>
 
+              {/* Device-only Image Upload */}
               <div className="space-y-2">
                 <label className="text-[11px] text-[#8f98a8] block">
-                  Фотографии ({editingProduct.images.length}/10)
+                  Фотографии с устройства ({editingProduct.images.length}/10)
                 </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="px-4 py-2 rounded-xl bg-[#11141c] border border-white/15 hover:border-white/40 text-xs text-white flex items-center gap-1.5 cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{isCompressing ? 'Сжатие...' : 'Загрузить фото'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={handleUploadImages}
-                      className="hidden"
-                    />
-                  </label>
-                  <div className="flex-1 flex gap-1.5 min-w-[200px]">
-                    <input
-                      type="url"
-                      value={editingProduct.imageUrlInput}
-                      onChange={(e) =>
-                        setEditingProduct((prev) => ({ ...prev, imageUrlInput: e.target.value }))
-                      }
-                      placeholder="Или вставьте URL фото..."
-                      className="flex-1 bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3 py-2 rounded-xl outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddImageUrl}
-                      className="px-3.5 py-2 rounded-xl border border-white/15 hover:border-white/40 text-xs text-white cursor-pointer"
-                    >
-                      ОК
-                    </button>
-                  </div>
-                </div>
+                <label className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#11141c] border border-white/15 hover:border-white/40 text-xs text-white cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{isCompressing ? 'Сжатие фото...' : 'Выбрать фото с устройства'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleUploadImages}
+                    className="hidden"
+                  />
+                </label>
 
                 {editingProduct.images.length > 0 && (
                   <div className="flex items-center gap-2 overflow-x-auto py-1">
@@ -914,6 +1034,7 @@ export default function AdminPanel({
                         <button
                           type="button"
                           onClick={() => handleRemoveImage(idx)}
+                          aria-label="Удалить фото"
                           className="absolute top-0.5 right-0.5 w-5 h-5 rounded-md bg-black/80 text-white flex items-center justify-center cursor-pointer"
                         >
                           <X className="w-3 h-3" />
