@@ -1,0 +1,112 @@
+// Vercel Serverless Function - Telegram Webhook Handler for OXID
+import crypto from 'node:crypto';
+import { getBotToken, resolveRoleFromUser, ROLES } from '../lib/auth.js';
+
+function getHeader(headers, name) {
+  if (!headers || typeof headers !== 'object') return undefined;
+  const target = name.toLowerCase();
+  if (headers[target] !== undefined) return headers[target];
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target) return v;
+  }
+  return undefined;
+}
+
+function timingSafeSecretMatch(provided, expected) {
+  if (typeof provided !== 'string' || !provided || !expected) return false;
+  const a = crypto.createHash('sha256').update(provided, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function resolveWebAppUrl(req) {
+  const configured = (process.env.WEBAPP_URL || '').trim();
+  if (configured && configured.startsWith('https://')) {
+    return configured;
+  }
+  const host =
+    getHeader(req.headers, 'x-forwarded-host') ||
+    getHeader(req.headers, 'host') ||
+    '';
+  const cleanHost = String(host).split(',')[0].trim();
+  if (cleanHost) {
+    return `https://${cleanHost}/`;
+  }
+  return 'https://oxid-shop.vercel.app/';
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(200).send('OXID Webhook is active');
+  }
+
+  const WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  if (!WEBHOOK_SECRET) {
+    return res.status(500).json({ ok: false, error: 'TELEGRAM_WEBHOOK_SECRET is not configured' });
+  }
+
+  const providedSecret = getHeader(req.headers, 'x-telegram-bot-api-secret-token');
+  if (
+    !timingSafeSecretMatch(
+      typeof providedSecret === 'string' ? providedSecret.trim() : '',
+      WEBHOOK_SECRET
+    )
+  ) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized webhook request' });
+  }
+
+  const TOKEN = getBotToken();
+  if (!TOKEN) {
+    return res.status(500).json({ ok: false, error: 'BOT_TOKEN is not configured' });
+  }
+
+  const WEBAPP_URL = resolveWebAppUrl(req);
+  const API_BASE = `https://api.telegram.org/bot${TOKEN}`;
+  const update = req.body;
+  const msg = update?.message;
+  const chatId = msg?.chat?.id;
+
+  if (!msg || !chatId) {
+    return res.status(200).json({ ok: true });
+  }
+
+  try {
+    if (msg.text && msg.text.startsWith('/start')) {
+      const isAdmin = resolveRoleFromUser(msg.from) === ROLES.ADMIN;
+      const roleLine = isAdmin
+        ? '\n\n👑 У вас открыты права администратора — панель управления доступна внутри каталога.'
+        : '';
+
+      const welcomeText =
+        '<b>OXID</b> · 18+\n\n' +
+        'Каталог жидкостей, одноразок, POD-систем, картриджей и паучей.\n' +
+        'Связь с менеджером: @dybriansik' +
+        roleLine +
+        '\n\nНажмите кнопку ниже, чтобы открыть каталог:';
+
+      await fetch(`${API_BASE}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: welcomeText,
+          parse_mode: 'HTML',
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: 'Открыть каталог OXID',
+                  web_app: { url: WEBAPP_URL }
+                }
+              ]
+            ]
+          }
+        })
+      });
+    }
+  } catch (err) {
+    console.error('OXID webhook error:', err);
+  }
+
+  return res.status(200).json({ ok: true });
+}

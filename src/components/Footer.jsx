@@ -20,7 +20,7 @@ export default function Footer({ onGoHome, managerUsername = 'dybriansik' }) {
         <div className="space-y-1 cursor-pointer" onClick={handleClick}>
           <h4 className="text-sm font-oxid font-black tracking-[0.26em] chrome-text">OXID</h4>
           <p className="text-[11px] text-[#7e8696]">
-            Табачная и вейп-продукция · 18+ · Только личная встреча
+            Табачная и вейп-продукция · 18+
           </p>
         </div>
 

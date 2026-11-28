@@ -1,5 +1,5 @@
 // OXID Store Configuration & Catalog Schema
-// Табачка OXID: жидкости, одноразки, POD-системы, картриджи, табак для кальяна, паучи
+// Табачка OXID: жидкости, одноразки, POD-системы, картриджи, паучи
 
 export const CATEGORIES = [
   { id: 'all', name: 'Все' },
@@ -7,7 +7,6 @@ export const CATEGORIES = [
   { id: 'disposables', name: 'Одноразки' },
   { id: 'pods', name: 'POD-системы' },
   { id: 'cartridges', name: 'Картриджи / Испар.' },
-  { id: 'hookah', name: 'Табак и угли' },
   { id: 'snus', name: 'Снюс / Паучи' }
 ];
 
@@ -25,9 +24,6 @@ export const DEFAULT_VARIANTS = [
   '0.6 Ом',
   '0.8 Ом',
   '1.0 Ом',
-  '25 г',
-  '100 г',
-  '250 г',
   '1 шт',
   'Стандарт'
 ];

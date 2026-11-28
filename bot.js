@@ -38,7 +38,7 @@ export async function setupBot(url = WEBAPP_URL, token = (process.env.BOT_TOKEN 
     {
       menu_button: {
         type: 'web_app',
-        text: '💨 Каталог OXID',
+        text: 'Каталог OXID',
         web_app: { url }
       }
     },
@@ -50,7 +50,7 @@ export async function setupBot(url = WEBAPP_URL, token = (process.env.BOT_TOKEN 
     'setMyDescription',
     {
       description:
-        'OXID — каталог табачной и вейп-продукции (жидкости, одноразки, POD-системы, табак, паучи). 18+ · только личная встреча.'
+        'OXID — каталог жидкостей, одноразок, POD-систем, картриджей и паучей (18+).'
     },
     token
   );
@@ -58,12 +58,37 @@ export async function setupBot(url = WEBAPP_URL, token = (process.env.BOT_TOKEN 
   await tgPost(
     'setMyShortDescription',
     {
-      short_description: 'OXID — каталог табачки (18+). Личная встреча.'
+      short_description: 'OXID — каталог продукции (18+).'
     },
     token
   );
 
   return menuRes;
+}
+
+export async function setupWebhook(
+  webhookUrl,
+  secretToken = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim(),
+  token = (process.env.BOT_TOKEN || '').trim()
+) {
+  if (!webhookUrl || typeof webhookUrl !== 'string') {
+    throw new Error('Webhook URL is required');
+  }
+  if (!secretToken) {
+    throw new Error('TELEGRAM_WEBHOOK_SECRET is required to register webhook');
+  }
+
+  console.log(`Registering Telegram webhook: ${webhookUrl}`);
+  const res = await tgPost(
+    'setWebhook',
+    {
+      url: webhookUrl,
+      secret_token: secretToken
+    },
+    token
+  );
+  console.log('setWebhook Response:', res);
+  return res;
 }
 
 let offset = 0;
@@ -87,8 +112,7 @@ async function pollUpdates(token) {
                 chat_id: msg.chat.id,
                 text:
                   '<b>OXID</b> · 18+\n\n' +
-                  'Каталог жидкостей, одноразок, POD-систем, картриджей, табака и паучей.\n' +
-                  'Выдача и оплата — <b>только при личной встрече</b>.\n\n' +
+                  'Каталог жидкостей, одноразок, POD-систем, картриджей и паучей.\n\n' +
                   'Нажмите кнопку ниже, чтобы открыть каталог:',
                 parse_mode: 'HTML',
                 reply_markup: {
@@ -129,8 +153,30 @@ if (isMainModule()) {
   const token = getTokenOrExit();
   const args = process.argv.slice(2);
   const setupArg = args.indexOf('--setup');
+  const webhookArg = args.indexOf('--webhook');
 
-  if (setupArg !== -1 && args[setupArg + 1]) {
+  if (webhookArg !== -1) {
+    const webhookUrl = args[webhookArg + 1];
+    const secretToken = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+    if (!webhookUrl || !webhookUrl.startsWith('https://')) {
+      console.error('Error: Pass an https:// webhook URL after --webhook');
+      process.exit(1);
+    }
+    if (!secretToken) {
+      console.error('Error: Set TELEGRAM_WEBHOOK_SECRET environment variable before running --webhook');
+      process.exit(1);
+    }
+    setupWebhook(webhookUrl, secretToken, token)
+      .then((res) => {
+        if (!res?.ok) process.exit(1);
+        console.log('Webhook registered successfully.');
+        process.exit(0);
+      })
+      .catch((err) => {
+        console.error('Webhook setup failed:', err);
+        process.exit(1);
+      });
+  } else if (setupArg !== -1 && args[setupArg + 1]) {
     const customUrl = args[setupArg + 1];
     setupBot(customUrl, token).then(() => {
       console.log('OXID bot configured with URL:', customUrl);
