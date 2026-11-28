@@ -8,7 +8,7 @@ export default function HeroBanner({ onOpenSearch, totalProducts = 0, searchQuer
     <section className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 pb-1">
       <div className="rounded-2xl overflow-hidden border border-white/12 bg-[#08090d] shadow-[0_20px_50px_rgba(0,0,0,0.75)]">
         {/* Clean Unobstructed OXID Liquid-Chrome Visual */}
-        <div className="relative h-[165px] sm:h-[230px] w-full bg-black overflow-hidden flex items-center justify-center">
+        <div className="relative h-[148px] sm:h-[220px] w-full bg-black overflow-hidden flex items-center justify-center">
           <img
             src={logoImg}
             alt="OXID"

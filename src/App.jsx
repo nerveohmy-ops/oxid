@@ -624,13 +624,12 @@ export default function App() {
                 onAvailabilityChange={setAvailabilityFilter}
                 sortBy={sortBy}
                 onSortChange={setSortBy}
-                totalResults={filteredProducts.length}
               />
             </div>
 
             <section className="max-w-6xl mx-auto px-3 sm:px-4 py-4">
               {products.length === 0 ? (
-                <div className="max-w-md mx-auto my-6 p-6 sm:p-8 steel-panel rounded-2xl text-center space-y-4">
+                <div className="max-w-md mx-auto my-2 p-5 sm:p-7 steel-panel rounded-2xl text-center space-y-3.5">
                   <div className="w-12 h-12 mx-auto rounded-xl bg-[#06070a] border border-white/15 flex items-center justify-center">
                     <Package className="w-5 h-5 text-white" />
                   </div>

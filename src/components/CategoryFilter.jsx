@@ -1,6 +1,13 @@
 import React from 'react';
+import { ArrowUpDown } from 'lucide-react';
 import { CATEGORIES, AVAILABILITY_OPTIONS } from '../data/products';
 import { haptic } from '../utils/telegram';
+
+const SORT_CYCLE = [
+  { id: 'newest', label: 'Новые' },
+  { id: 'price-asc', label: 'Дешевле' },
+  { id: 'price-desc', label: 'Дороже' }
+];
 
 export default function CategoryFilter({
   activeCategory,
@@ -8,11 +15,22 @@ export default function CategoryFilter({
   availabilityFilter,
   onAvailabilityChange,
   sortBy,
-  onSortChange,
-  totalResults = 0
+  onSortChange
 }) {
+  const currentSortIndex = Math.max(
+    0,
+    SORT_CYCLE.findIndex((s) => s.id === sortBy)
+  );
+  const currentSort = SORT_CYCLE[currentSortIndex] || SORT_CYCLE[0];
+
+  const handleCycleSort = () => {
+    haptic.select();
+    const next = SORT_CYCLE[(currentSortIndex + 1) % SORT_CYCLE.length];
+    onSortChange?.(next.id);
+  };
+
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 space-y-2.5">
+    <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-2.5 space-y-2">
       {/* Horizontal Rectangular Steel Category Tabs */}
       <nav className="w-full overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-1.5 min-w-max pb-0.5">
@@ -43,9 +61,9 @@ export default function CategoryFilter({
         </div>
       </nav>
 
-      {/* Segmented Availability + Inline Sort Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
-        <div className="inline-flex items-center p-1 rounded-xl bg-[#0a0c11] border border-white/10 gap-0.5 overflow-x-auto no-scrollbar max-w-full">
+      {/* Single-Row Availability Segmented Bar + Compact Sort Toggle */}
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+        <div className="inline-flex items-center p-1 rounded-xl bg-[#0a0c11] border border-white/10 gap-0.5 min-w-0 overflow-x-auto no-scrollbar">
           {AVAILABILITY_OPTIONS.map((opt) => {
             const isActive = availabilityFilter === opt.id;
             return (
@@ -56,7 +74,7 @@ export default function CategoryFilter({
                   haptic.select();
                   onAvailabilityChange(opt.id);
                 }}
-                className={`px-3 py-1.5 rounded-lg text-[11px] transition-all shrink-0 cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] transition-all shrink-0 cursor-pointer ${
                   isActive
                     ? 'bg-white text-[#06070a] font-semibold shadow-sm'
                     : 'text-[#848d9d] hover:text-white'
@@ -68,24 +86,15 @@ export default function CategoryFilter({
           })}
         </div>
 
-        <div className="flex items-center gap-2 ml-auto">
-          <span className="text-[11px] text-[#6d7584] font-mono-num hidden xs:inline">
-            {totalResults} шт.
-          </span>
-          <select
-            value={sortBy}
-            onChange={(e) => {
-              haptic.select();
-              onSortChange?.(e.target.value);
-            }}
-            aria-label="Сортировка каталога"
-            className="bg-[#0a0c11] border border-white/12 hover:border-white/30 text-[#d4d8e0] text-[11px] px-3 py-1.5 rounded-xl outline-none cursor-pointer"
-          >
-            <option value="newest">Сначала новинки</option>
-            <option value="price-asc">Сначала дешевле</option>
-            <option value="price-desc">Сначала дороже</option>
-          </select>
-        </div>
+        <button
+          type="button"
+          onClick={handleCycleSort}
+          aria-label="Переключить сортировку"
+          className="h-[34px] px-3 rounded-xl bg-[#0a0c11] border border-white/12 hover:border-white/35 text-[11px] text-[#cbd5e1] hover:text-white inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+        >
+          <ArrowUpDown className="w-3 h-3 text-[#8f98a8] shrink-0" />
+          <span>{currentSort.label}</span>
+        </button>
       </div>
     </div>
   );
