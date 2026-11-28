@@ -1,0 +1,979 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Upload,
+  Package,
+  FileText,
+  Settings,
+  X,
+  Check,
+  Download,
+  RefreshCw,
+  Search
+} from 'lucide-react';
+import { CATEGORIES, DEFAULT_VARIANTS, getCategoryName } from '../data/products';
+import { compressImageFile, formatPrice } from '../utils/store';
+import { haptic } from '../utils/telegram';
+
+const EMPTY_PRODUCT_FORM = {
+  id: null,
+  name: '',
+  brand: '',
+  category: 'liquids',
+  availability: 'in_stock',
+  price: '',
+  oldPrice: '',
+  variants: ['20 мг'],
+  customVariantsInput: '',
+  images: [],
+  imageUrlInput: '',
+  description: '',
+  detailsText: ''
+};
+
+export default function AdminPanel({
+  products,
+  onSaveProduct,
+  onDeleteProduct,
+  infoItems,
+  onSaveInfoItem,
+  onDeleteInfoItem,
+  settings,
+  onSaveSettings,
+  onImportBackup,
+  dbConfigured = false,
+  dbError = '',
+  isRefreshing = false,
+  onRefreshCatalog,
+  localUnsyncedCount = 0,
+  isSyncingLocal = false,
+  localSyncNotice = '',
+  onDismissLocalSyncNotice,
+  onSyncLocalToTurso,
+  onOpenProduct
+}) {
+  const [section, setSection] = useState('products');
+  const [adminSearch, setAdminSearch] = useState('');
+
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [productError, setProductError] = useState('');
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [isCompressing, setIsCompressing] = useState(false);
+
+  const [editingInfo, setEditingInfo] = useState(null);
+  const [infoTitle, setInfoTitle] = useState('');
+  const [infoContent, setInfoContent] = useState('');
+  const [infoError, setInfoError] = useState('');
+  const [isSavingInfo, setIsSavingInfo] = useState(false);
+
+  const [managerUserInput, setManagerUserInput] = useState(settings.managerUsername || 'dybriansik');
+  const [meetupNoteInput, setMeetupNoteInput] = useState(
+    settings.meetupNote || 'Только личная встреча · оплата при получении или через менеджера @dybriansik'
+  );
+  const [settingsSaved, setSettingsSaved] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
+  const [backupNotice, setBackupNotice] = useState('');
+
+  useEffect(() => {
+    setManagerUserInput(settings.managerUsername || 'dybriansik');
+    setMeetupNoteInput(
+      settings.meetupNote ||
+        'Только личная встреча · оплата при получении или через менеджера @dybriansik'
+    );
+  }, [settings.managerUsername, settings.meetupNote]);
+
+  const openNewProductForm = () => {
+    haptic.light();
+    setProductError('');
+    setEditingProduct({ ...EMPTY_PRODUCT_FORM });
+  };
+
+  const openEditProductForm = (p) => {
+    haptic.light();
+    setProductError('');
+    const standardSet = new Set(DEFAULT_VARIANTS);
+    const list = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : ['Стандарт'];
+    const customVars = list.filter((v) => !standardSet.has(v));
+    const selectedDefaults = list.filter((v) => standardSet.has(v));
+
+    setEditingProduct({
+      id: p.id,
+      name: p.name || '',
+      brand: p.brand || '',
+      category: p.category || 'liquids',
+      availability: p.availability || 'in_stock',
+      price: String(p.price || ''),
+      oldPrice: p.oldPrice ? String(p.oldPrice) : '',
+      variants: selectedDefaults,
+      customVariantsInput: customVars.join(', '),
+      images: p.images || [],
+      imageUrlInput: '',
+      description: p.description || '',
+      detailsText: (p.details || []).join('\n')
+    });
+  };
+
+  const handleToggleVariant = (variant) => {
+    haptic.select();
+    setEditingProduct((prev) => {
+      const exists = prev.variants.includes(variant);
+      return {
+        ...prev,
+        variants: exists ? prev.variants.filter((v) => v !== variant) : [...prev.variants, variant]
+      };
+    });
+  };
+
+  const handleUploadImages = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setIsCompressing(true);
+    setProductError('');
+    try {
+      const compressed = [];
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        const dataUrl = await compressImageFile(file, 900, 0.78);
+        compressed.push(dataUrl);
+      }
+      setEditingProduct((prev) => ({
+        ...prev,
+        images: [...prev.images, ...compressed].slice(0, 10)
+      }));
+      haptic.success();
+    } catch {
+      setProductError('Не удалось обработать фото. Попробуйте другое изображение.');
+    } finally {
+      setIsCompressing(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddImageUrl = () => {
+    const url = editingProduct.imageUrlInput.trim();
+    if (!url) return;
+    haptic.light();
+    setEditingProduct((prev) => ({
+      ...prev,
+      images: [...prev.images, url].slice(0, 10),
+      imageUrlInput: ''
+    }));
+  };
+
+  const handleRemoveImage = (index) => {
+    haptic.light();
+    setEditingProduct((prev) => ({
+      ...prev,
+      images: prev.images.filter((_, idx) => idx !== index)
+    }));
+  };
+
+  const handleSaveProductSubmit = async (e) => {
+    e.preventDefault();
+    setProductError('');
+
+    const name = editingProduct.name.trim();
+    const price = Number(editingProduct.price);
+    const oldPrice = editingProduct.oldPrice ? Number(editingProduct.oldPrice) : null;
+
+    if (!name) {
+      setProductError('Укажите название позиции.');
+      return;
+    }
+    if (!Number.isFinite(price) || price <= 0) {
+      setProductError('Укажите корректную цену.');
+      return;
+    }
+
+    const customList = editingProduct.customVariantsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const combinedVariants = Array.from(
+      new Set([...editingProduct.variants, ...customList])
+    ).slice(0, 20);
+    const finalVariants = combinedVariants.length > 0 ? combinedVariants : ['Стандарт'];
+
+    const details = editingProduct.detailsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload = {
+      id: editingProduct.id || `oxid-${Date.now()}`,
+      name,
+      brand: editingProduct.brand.trim(),
+      category: editingProduct.category,
+      availability: editingProduct.availability,
+      price: Math.round(price),
+      oldPrice: oldPrice && oldPrice > price ? Math.round(oldPrice) : null,
+      variants: finalVariants,
+      images: editingProduct.images,
+      description: editingProduct.description.trim(),
+      details,
+      createdAt: editingProduct.id
+        ? products.find((p) => p.id === editingProduct.id)?.createdAt || new Date().toISOString()
+        : new Date().toISOString()
+    };
+
+    setIsSavingProduct(true);
+    const res = await onSaveProduct(payload);
+    setIsSavingProduct(false);
+
+    if (res?.ok !== false) {
+      haptic.success();
+      setEditingProduct(null);
+    } else {
+      setProductError(res.error || 'Не удалось сохранить товар');
+    }
+  };
+
+  const handleSaveInfoSubmit = async (e) => {
+    e.preventDefault();
+    setInfoError('');
+    const title = infoTitle.trim();
+    const content = infoContent.trim();
+    if (!title || !content) {
+      setInfoError('Заполните заголовок и текст.');
+      return;
+    }
+
+    setIsSavingInfo(true);
+    const res = await onSaveInfoItem({
+      id: editingInfo?.id || `info-${Date.now()}`,
+      title,
+      content,
+      updatedAt: new Date().toISOString()
+    });
+    setIsSavingInfo(false);
+
+    if (res?.ok !== false) {
+      haptic.success();
+      setEditingInfo(null);
+      setInfoTitle('');
+      setInfoContent('');
+    } else {
+      setInfoError(res.error || 'Не удалось сохранить запись');
+    }
+  };
+
+  const handleSaveSettingsSubmit = async (e) => {
+    e.preventDefault();
+    setSettingsError('');
+    setSettingsSaved(false);
+
+    const cleanManager = managerUserInput.trim().replace(/^@+/, '');
+    if (!/^[a-zA-Z0-9_]{5,32}$/.test(cleanManager)) {
+      setSettingsError('Некорректный Telegram username менеджера (5–32 символа, без @).');
+      return;
+    }
+
+    const res = await onSaveSettings({
+      managerUsername: cleanManager,
+      meetupNote: meetupNoteInput.trim()
+    });
+
+    if (res?.ok !== false) {
+      haptic.success();
+      setSettingsSaved(true);
+      setTimeout(() => setSettingsSaved(false), 2500);
+    } else {
+      setSettingsError(res.error || 'Ошибка сохранения настроек');
+    }
+  };
+
+  const handleExportBackup = () => {
+    haptic.light();
+    const payload = {
+      brand: 'OXID',
+      exportedAt: new Date().toISOString(),
+      products,
+      infoItems,
+      settings
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `oxid-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBackupNotice('');
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await onImportBackup(parsed);
+      if (res?.ok !== false) {
+        haptic.success();
+        setBackupNotice('Резервная копия успешно загружена.');
+      } else {
+        setBackupNotice(res.error || 'Ошибка импорта резервной копии.');
+      }
+    } catch {
+      setBackupNotice('Некорректный JSON-файл.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const filteredAdminProducts = products.filter((p) => {
+    const q = adminSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${p.name || ''} ${p.brand || ''} ${getCategoryName(p.category)}`.toLowerCase().includes(q);
+  });
+
+  return (
+    <div className="max-w-5xl mx-auto px-3 sm:px-4 py-6 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div>
+          <h2 className="text-lg sm:text-xl font-black font-oxid chrome-text uppercase tracking-wider">
+            Админ-панель OXID
+          </h2>
+          <p className="text-[11px] text-[#7e8696] mt-0.5">
+            Полный доступ к каталогу · {dbConfigured ? 'База Turso подключена' : 'Локальный режим (localStorage)'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            haptic.light();
+            onRefreshCatalog?.();
+          }}
+          disabled={isRefreshing}
+          className="px-3.5 py-2 rounded-xl bg-[#0c0e14] border border-white/12 hover:border-white/35 text-xs text-[#cbd5e1] hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          <span>Обновить</span>
+        </button>
+      </div>
+
+      {dbError && (
+        <div className="p-3 rounded-xl border border-white/25 bg-[#12151d] text-xs text-white">
+          Ошибка базы данных: {dbError}
+        </div>
+      )}
+
+      {localUnsyncedCount > 0 && dbConfigured && (
+        <div className="p-4 rounded-2xl steel-panel flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <p className="font-semibold text-white">
+              Найдены локальные товары ({localUnsyncedCount} шт.)
+            </p>
+            <p className="text-[11px] text-[#8f98a8]">
+              Перенесите их в серверную базу Turso, чтобы все клиенты видели актуальный каталог.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isSyncingLocal}
+            onClick={onSyncLocalToTurso}
+            className="px-4 py-2 rounded-xl chrome-btn font-bold text-xs cursor-pointer disabled:opacity-50"
+          >
+            {isSyncingLocal ? 'Синхронизация...' : 'Перенести в базу'}
+          </button>
+        </div>
+      )}
+
+      {localSyncNotice && (
+        <div className="p-3 rounded-xl steel-panel text-xs text-white flex items-center justify-between gap-2">
+          <span>{localSyncNotice}</span>
+          <button type="button" onClick={onDismissLocalSyncNotice} className="text-[#8f98a8] hover:text-white cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Section Switcher */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'products', label: `Товары (${products.length})`, icon: Package },
+          { id: 'info', label: `Информация (${infoItems.length})`, icon: FileText },
+          { id: 'settings', label: 'Настройки и бэкап', icon: Settings }
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                haptic.select();
+                setSection(tab.id);
+              }}
+              className={`px-4 py-2 rounded-xl text-xs border flex items-center gap-1.5 transition-all cursor-pointer ${
+                active
+                  ? 'chrome-btn border-white font-bold'
+                  : 'bg-[#0a0c11] text-[#8f98a8] border-white/12 hover:border-white/30 hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* SECTION: PRODUCTS */}
+      {section === 'products' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-3.5 h-3.5 text-[#7e8696] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={adminSearch}
+                onChange={(e) => setAdminSearch(e.target.value)}
+                placeholder="Поиск по товарам..."
+                className="w-full bg-[#0a0c11] border border-white/12 focus:border-white/45 text-white text-xs pl-9 pr-4 py-2.5 rounded-xl outline-none placeholder-[#5b6475]"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={openNewProductForm}
+              className="px-5 py-2.5 rounded-xl chrome-btn text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Добавить позицию</span>
+            </button>
+          </div>
+
+          {filteredAdminProducts.length === 0 ? (
+            <div className="p-10 steel-panel rounded-2xl text-center space-y-2">
+              <p className="text-xs font-semibold text-white">Товаров пока нет</p>
+              <p className="text-[11px] text-[#7e8696]">
+                Нажмите «Добавить позицию», чтобы наполнить каталог OXID.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {filteredAdminProducts.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-3.5 rounded-xl steel-panel flex items-center gap-3"
+                >
+                  <div
+                    onClick={() => onOpenProduct?.(p)}
+                    className="w-16 h-16 rounded-lg bg-[#121620] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer"
+                  >
+                    {p.images?.[0] ? (
+                      <img src={p.images[0]} alt={p.name} className="w-full h-full object-contain p-1" />
+                    ) : (
+                      <Package className="w-5 h-5 text-[#4b5563]" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 text-[10px] text-[#7e8696]">
+                      <span>{getCategoryName(p.category)}</span>
+                      <span>·</span>
+                      <span className={p.availability === 'in_stock' ? 'text-emerald-400' : 'text-amber-300'}>
+                        {p.availability === 'in_stock' ? 'В наличии' : 'Под заказ'}
+                      </span>
+                    </div>
+                    <h4 className="text-xs font-semibold text-white truncate mt-0.5">{p.name}</h4>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="text-xs font-mono-num font-bold text-white">{formatPrice(p.price)}</span>
+                      {p.oldPrice && (
+                        <span className="text-[10px] font-mono-num text-[#5b6475] line-through">
+                          {formatPrice(p.oldPrice)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditProductForm(p)}
+                      aria-label="Редактировать"
+                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptic.medium();
+                        onDeleteProduct(p.id);
+                      }}
+                      aria-label="Удалить"
+                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION: INFO */}
+      {section === 'info' && (
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                haptic.light();
+                setInfoError('');
+                setEditingInfo({ id: null });
+                setInfoTitle('');
+                setInfoContent('');
+              }}
+              className="px-5 py-2.5 rounded-xl chrome-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Добавить раздел</span>
+            </button>
+          </div>
+
+          {editingInfo && (
+            <form
+              onSubmit={handleSaveInfoSubmit}
+              className="p-4 rounded-2xl steel-panel space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-white">
+                  {editingInfo.id ? 'Редактировать запись' : 'Новая запись'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingInfo(null)}
+                  className="text-[#7e8696] hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <input
+                type="text"
+                value={infoTitle}
+                onChange={(e) => setInfoTitle(e.target.value)}
+                placeholder="Заголовок (например: Условия встречи)"
+                className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+              />
+              <textarea
+                rows={4}
+                value={infoContent}
+                onChange={(e) => setInfoContent(e.target.value)}
+                placeholder="Текст раздела..."
+                className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none resize-y"
+              />
+
+              {infoError && <p className="text-xs text-red-400">{infoError}</p>}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingInfo(null)}
+                  className="px-4 py-2 rounded-xl border border-white/12 text-xs text-[#8f98a8] hover:text-white cursor-pointer"
+                >
+                  Отмена
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingInfo}
+                  className="px-5 py-2 rounded-xl chrome-btn text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingInfo ? 'Сохранение...' : 'Сохранить'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {infoItems.length === 0 ? (
+            <div className="p-8 steel-panel rounded-2xl text-center text-xs text-[#7e8696]">
+              Информационных разделов пока нет.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {infoItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-4 rounded-xl steel-panel flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <h4 className="text-xs font-semibold text-white">{item.title}</h4>
+                    <p className="text-xs text-[#8f98a8] whitespace-pre-line">{item.content}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingInfo(item);
+                        setInfoTitle(item.title);
+                        setInfoContent(item.content);
+                        setInfoError('');
+                      }}
+                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteInfoItem(item.id)}
+                      className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION: SETTINGS & BACKUP */}
+      {section === 'settings' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleSaveSettingsSubmit}
+            className="p-5 rounded-2xl steel-panel space-y-4"
+          >
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-white">
+              Контакты и условия встречи
+            </h3>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-[#8f98a8] block">
+                Telegram-менеджер для заказов (без @)
+              </label>
+              <input
+                type="text"
+                value={managerUserInput}
+                onChange={(e) => setManagerUserInput(e.target.value)}
+                placeholder="dybriansik"
+                className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-[#8f98a8] block">
+                Примечание о получении и оплате
+              </label>
+              <textarea
+                rows={2}
+                value={meetupNoteInput}
+                onChange={(e) => setMeetupNoteInput(e.target.value)}
+                className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+              />
+            </div>
+
+            {settingsError && <p className="text-xs text-red-400">{settingsError}</p>}
+
+            <div className="flex items-center gap-3">
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl chrome-btn text-xs font-bold cursor-pointer"
+              >
+                Сохранить настройки
+              </button>
+              {settingsSaved && (
+                <span className="text-xs text-white inline-flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" />
+                  Сохранено
+                </span>
+              )}
+            </div>
+          </form>
+
+          <div className="p-5 rounded-2xl steel-panel space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-white">
+              Резервная копия каталога (JSON)
+            </h3>
+            <div className="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="px-4 py-2.5 rounded-xl bg-[#06070a] border border-white/15 hover:border-white/40 text-xs text-white flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Скачать JSON</span>
+              </button>
+
+              <label className="px-4 py-2.5 rounded-xl bg-[#06070a] border border-white/15 hover:border-white/40 text-xs text-white flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Загрузить JSON</span>
+                <input
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportFile}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            {backupNotice && <p className="text-xs text-[#cbd5e1]">{backupNotice}</p>}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD / EDIT PRODUCT */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm">
+          <div className="fixed inset-0" onClick={() => setEditingProduct(null)} />
+          <form
+            onSubmit={handleSaveProductSubmit}
+            className="relative z-10 w-full max-w-xl bg-[#090b10] border border-white/15 rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-white/10 bg-[#06070a] flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-white">
+                {editingProduct.id ? 'Редактировать позицию' : 'Новая позиция'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="w-8 h-8 rounded-xl bg-[#0c0e14] border border-white/12 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-4 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Название *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingProduct.name}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, name: e.target.value }))
+                    }
+                    placeholder="Husky Double Ice — Frosty Palm"
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Бренд</label>
+                  <input
+                    type="text"
+                    value={editingProduct.brand}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, brand: e.target.value }))
+                    }
+                    placeholder="VOODOO LAB, HQD, Vaporesso..."
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Категория</label>
+                  <select
+                    value={editingProduct.category}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, category: e.target.value }))
+                    }
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3 py-2.5 rounded-xl outline-none"
+                  >
+                    {CATEGORIES.filter((c) => c.id !== 'all').map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Статус</label>
+                  <select
+                    value={editingProduct.availability}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, availability: e.target.value }))
+                    }
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3 py-2.5 rounded-xl outline-none"
+                  >
+                    <option value="in_stock">В наличии</option>
+                    <option value="pre_order">Под заказ</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Цена (₽) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={editingProduct.price}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, price: e.target.value }))
+                    }
+                    placeholder="550"
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Старая цена (₽)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingProduct.oldPrice}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, oldPrice: e.target.value }))
+                    }
+                    placeholder="700"
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[11px] text-[#8f98a8] block">
+                  Варианты / Крепость / Объём
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {DEFAULT_VARIANTS.map((v) => {
+                    const active = editingProduct.variants.includes(v);
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => handleToggleVariant(v)}
+                        className={`px-3 py-1 rounded-lg text-[11px] border cursor-pointer transition-colors ${
+                          active
+                            ? 'chrome-btn border-white font-semibold'
+                            : 'bg-[#06070a] text-[#8f98a8] border-white/12 hover:border-white/35'
+                        }`}
+                      >
+                        {v}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="text"
+                  value={editingProduct.customVariantsInput}
+                  onChange={(e) =>
+                    setEditingProduct((prev) => ({ ...prev, customVariantsInput: e.target.value }))
+                  }
+                  placeholder="Свои варианты / вкусы через запятую (напр.: Клубника-Лёд, Арбуз, 30 мл)"
+                  className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[11px] text-[#8f98a8] block">
+                  Фотографии ({editingProduct.images.length}/10)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-4 py-2 rounded-xl bg-[#11141c] border border-white/15 hover:border-white/40 text-xs text-white flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isCompressing ? 'Сжатие...' : 'Загрузить фото'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleUploadImages}
+                      className="hidden"
+                    />
+                  </label>
+                  <div className="flex-1 flex gap-1.5 min-w-[200px]">
+                    <input
+                      type="url"
+                      value={editingProduct.imageUrlInput}
+                      onChange={(e) =>
+                        setEditingProduct((prev) => ({ ...prev, imageUrlInput: e.target.value }))
+                      }
+                      placeholder="Или вставьте URL фото..."
+                      className="flex-1 bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3 py-2 rounded-xl outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddImageUrl}
+                      className="px-3.5 py-2 rounded-xl border border-white/15 hover:border-white/40 text-xs text-white cursor-pointer"
+                    >
+                      ОК
+                    </button>
+                  </div>
+                </div>
+
+                {editingProduct.images.length > 0 && (
+                  <div className="flex items-center gap-2 overflow-x-auto py-1">
+                    {editingProduct.images.map((img, idx) => (
+                      <div
+                        key={idx}
+                        className="relative w-16 h-16 rounded-lg bg-[#121620] border border-white/15 overflow-hidden shrink-0"
+                      >
+                        <img src={img} alt="" className="w-full h-full object-contain p-1" />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(idx)}
+                          className="absolute top-0.5 right-0.5 w-5 h-5 rounded-md bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] text-[#8f98a8]">Описание</label>
+                <textarea
+                  rows={3}
+                  value={editingProduct.description}
+                  onChange={(e) =>
+                    setEditingProduct((prev) => ({ ...prev, description: e.target.value }))
+                  }
+                  placeholder="Вкус, ощущения, особенности..."
+                  className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] text-[#8f98a8]">
+                  Характеристики (по одной на строку)
+                </label>
+                <textarea
+                  rows={3}
+                  value={editingProduct.detailsText}
+                  onChange={(e) =>
+                    setEditingProduct((prev) => ({ ...prev, detailsText: e.target.value }))
+                  }
+                  placeholder={'Объём: 30 мл\nКрепость: 20 мг Salt\nPG/VG: 50/50'}
+                  className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                />
+              </div>
+
+              {productError && <p className="text-xs text-red-400">{productError}</p>}
+            </div>
+
+            <div className="p-4 border-t border-white/10 bg-[#06070a] safe-pb flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="px-4 py-2.5 rounded-xl border border-white/12 text-xs text-[#8f98a8] hover:text-white cursor-pointer"
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingProduct || isCompressing}
+                className="px-6 py-2.5 rounded-xl chrome-btn text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+              >
+                {isSavingProduct ? 'Сохранение...' : 'Сохранить'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

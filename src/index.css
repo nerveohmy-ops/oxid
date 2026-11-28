@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-main: #06070a;
+    --bg-surface: #0b0d12;
+    --bg-elevated: #11141c;
+    --border-steel: rgba(226, 232, 240, 0.11);
+    --text-primary: #f8fafc;
+    --text-muted: #7e8696;
+  }
+
+  * {
+    border-color: rgba(226, 232, 240, 0.1);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: #06070a;
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(180, 196, 220, 0.08), transparent 70%),
+      radial-gradient(ellipse 60% 40% at 85% 95%, rgba(148, 163, 184, 0.04), transparent 70%);
+    background-attachment: fixed;
+    color: #f8fafc;
+    font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
+    user-select: none;
+    touch-action: manipulation;
+    letter-spacing: -0.01em;
+  }
+}
+
+/* Custom subtle steel scrollbar */
+::-webkit-scrollbar {
+  width: 2px;
+  height: 2px;
+}
+::-webkit-scrollbar-track {
+  background: #06070a;
+}
+::-webkit-scrollbar-thumb {
+  background: #2b313d;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.font-oxid {
+  font-family: 'Orbitron', 'Montserrat', sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'Space Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.chrome-text {
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 44%, #8b95a5 53%, #f1f5f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.chrome-btn {
+  background: linear-gradient(135deg, #ffffff 0%, #d8dee9 55%, #f8fafc 100%);
+  color: #050608;
+  box-shadow: 0 4px 20px rgba(226, 232, 240, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.chrome-btn:hover {
+  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 55%, #ffffff 100%);
+}
+
+.steel-panel {
+  background: linear-gradient(180deg, rgba(17, 20, 28, 0.92) 0%, rgba(10, 12, 17, 0.96) 100%);
+  border: 1px solid rgba(226, 232, 240, 0.11);
+}
+
+/* Safe areas for Telegram Mini App */
+.safe-pb {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.safe-pt {
+  padding-top: max(10px, env(safe-area-inset-top));
+}
+
+/* Offscreen catalog card layout/paint skipping for smooth 60fps scroll */
+.product-card-opt {
+  content-visibility: auto;
+  contain-intrinsic-size: 290px;
+  contain: layout style paint;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Prevent iOS WebView auto-zoom when focusing inputs < 16px */
+@media (max-width: 640px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
