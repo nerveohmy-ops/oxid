@@ -225,7 +225,7 @@ export default function CartDrawer({
                         </button>
                       </div>
 
-                      <span className="text-xs font-mono-num font-bold text-white">
+                      <span className="text-xs tabular-nums font-bold text-white">
                         {formatPrice(Number(item.product.price || 0) * item.quantity)}
                       </span>
                     </div>
@@ -258,7 +258,7 @@ export default function CartDrawer({
 
             <div className="flex items-center justify-between text-sm pt-1">
               <span className="text-[#7e8696] text-xs uppercase tracking-wider">Итого</span>
-              <span className="font-mono-num font-bold text-white text-base">{formatPrice(subtotal)}</span>
+              <span className="tabular-nums font-bold text-white text-base">{formatPrice(subtotal)}</span>
             </div>
 
             <div className="space-y-2">

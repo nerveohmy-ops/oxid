@@ -28,8 +28,6 @@ function ProductCard({
       ? product.variants
       : ['Стандарт'];
   const defaultVariant = variants[0];
-  const previewVariants = variants.slice(0, 2);
-  const extraVariantsCount = Math.max(0, variants.length - 2);
 
   const priceNum = Number(product.price) || 0;
   const oldPriceNum = Number(product.oldPrice) || 0;
@@ -59,106 +57,91 @@ function ProductCard({
         haptic.light();
         onSelectProduct(product);
       }}
-      className="product-card-opt group flex flex-col rounded-xl steel-panel hover:border-white/30 overflow-hidden transition-all duration-200 cursor-pointer"
+      className="product-card-opt group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-all duration-200 cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
     >
-      {/* Visual Stage */}
-      <div className="relative aspect-[4/4.2] bg-gradient-to-b from-[#12151d] to-[#0b0d12] border-b border-white/8 overflow-hidden flex items-center justify-center">
+      {/* Full-bleed Photo Stage */}
+      <div className="relative aspect-[4/4.3] bg-[#12151e] overflow-hidden">
         {primaryImage && !imgError ? (
           <img
             src={primaryImage}
             alt={product.name}
             width={400}
-            height={420}
+            height={430}
             decoding="async"
             loading="lazy"
             onError={() => setImgError(true)}
-            className="w-full h-full object-contain p-3 transition-transform duration-300 group-hover:scale-[1.03]"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
           />
         ) : (
-          <div className="flex flex-col items-center justify-center text-[#3e4656] gap-1.5 p-3 text-center">
-            <ImageOff className="w-5 h-5" />
+          <div className="w-full h-full flex flex-col items-center justify-center text-[#3e4656] gap-1.5 p-3 text-center">
+            <ImageOff className="w-6 h-6" />
             <span className="text-[10px] uppercase tracking-wider text-[#5b6475]">Нет фото</span>
           </div>
         )}
 
+        {/* Subtle bottom fade into card body */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#0c0e14]/90 via-[#0c0e14]/25 to-transparent" />
+
         {/* Top-left Status & Discount */}
-        <div className="absolute top-2 left-2 flex items-center gap-1">
-          <span className="px-2 py-0.5 rounded-md bg-[#06070a]/85 backdrop-blur-md border border-white/15 text-[9px] font-medium text-[#e2e8f0] inline-flex items-center gap-1.5">
+        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-medium text-white inline-flex items-center gap-1.5">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                isInStock ? 'bg-emerald-400' : 'bg-amber-300/90'
+                isInStock ? 'bg-emerald-400' : 'bg-amber-300'
               }`}
             />
             <span>{isInStock ? 'В наличии' : 'Под заказ'}</span>
           </span>
           {hasDiscount && discountPercent >= 1 && (
-            <span className="px-1.5 py-0.5 rounded-md bg-white text-[#06070a] text-[9px] font-mono-num font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-white text-black text-[10px] font-bold tabular-nums">
               -{discountPercent}%
             </span>
           )}
         </div>
 
-        {/* Multi-photo Indicator */}
-        {images.length > 1 && (
-          <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md bg-[#06070a]/80 border border-white/12 text-[9px] font-mono-num text-[#cbd5e1] inline-flex items-center gap-1">
-            <Layers className="w-2.5 h-2.5" />
-            <span>{images.length}</span>
-          </span>
-        )}
-
-        {/* Favorite Squircle */}
+        {/* Top-right Favorite Toggle */}
         <button
           type="button"
           onClick={handleFavoriteClick}
           aria-label="В избранное"
-          className="absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-[#06070a]/80 backdrop-blur-md border border-white/15 flex items-center justify-center text-[#94a3b8] hover:text-white hover:border-white/40 transition-colors cursor-pointer"
+          className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white/80 hover:text-white hover:bg-black/70 transition-colors cursor-pointer"
         >
           <Heart
-            className={`w-3.5 h-3.5 transition-colors ${
+            className={`w-4 h-4 transition-colors ${
               isFavorite ? 'fill-white text-white' : ''
             }`}
           />
         </button>
+
+        {/* Bottom-left Photo Count */}
+        {images.length > 1 && (
+          <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-[10px] font-medium text-white/90 inline-flex items-center gap-1">
+            <Layers className="w-2.5 h-2.5" />
+            <span>{images.length}</span>
+          </span>
+        )}
       </div>
 
-      {/* Info Block */}
-      <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2.5">
-        <div className="space-y-1">
+      {/* Clean Airy Info Footer */}
+      <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+        <div className="space-y-0.5">
           {product.brand && (
-            <div className="text-[10px] uppercase tracking-[0.14em] text-[#7e8696] truncate">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7c8596] truncate">
               {product.brand}
             </div>
           )}
-          <h3 className="text-xs sm:text-[13px] font-medium text-[#f1f5f9] leading-[1.3] line-clamp-2 min-h-[2.6em]">
+          <h3 className="text-[13px] font-semibold text-[#f8fafc] leading-snug line-clamp-2">
             {product.name}
           </h3>
-
-          {/* Variant Micro-Chips */}
-          <div className="flex flex-wrap gap-1 pt-0.5">
-            {previewVariants.map((v) => (
-              <span
-                key={v}
-                className="px-1.5 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[9px] text-[#94a3b8] truncate max-w-[100px]"
-              >
-                {v}
-              </span>
-            ))}
-            {extraVariantsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[9px] font-mono-num text-[#7e8696]">
-                +{extraVariantsCount}
-              </span>
-            )}
-          </div>
         </div>
 
-        {/* Price + Quick-Add */}
-        <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8">
+        <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="min-w-0 flex flex-wrap items-baseline gap-1.5">
-            <span className="text-[13px] sm:text-sm font-mono-num font-bold text-white">
+            <span className="text-[15px] font-bold tracking-tight tabular-nums text-white">
               {formatPrice(priceNum)}
             </span>
             {hasDiscount && (
-              <span className="text-[10px] font-mono-num text-[#5b6475] line-through">
+              <span className="text-[11px] tabular-nums text-[#5b6475] line-through">
                 {formatPrice(oldPriceNum)}
               </span>
             )}
@@ -168,13 +151,13 @@ function ProductCard({
             type="button"
             onClick={handleQuickAdd}
             aria-label="Добавить в корзину"
-            className={`w-8 h-8 rounded-lg shrink-0 flex items-center justify-center border transition-all cursor-pointer ${
+            className={`w-8 h-8 rounded-xl shrink-0 flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
               justAdded
-                ? 'chrome-btn border-white'
-                : 'bg-[#151923] border-white/15 text-white hover:border-white/45 hover:bg-[#1e2432]'
+                ? 'bg-emerald-400 text-black'
+                : 'chrome-btn'
             }`}
           >
-            {justAdded ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-4 h-4" />}
+            {justAdded ? <Check className="w-4 h-4 stroke-[2.5]" /> : <Plus className="w-4 h-4 stroke-[2.5]" />}
           </button>
         </div>
       </div>

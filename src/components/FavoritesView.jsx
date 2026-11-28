@@ -7,7 +7,7 @@ function FavoriteProductImage({ src, alt }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center bg-[#0b0d12] text-[#4b5563]">
+      <div className="w-full h-full flex flex-col items-center justify-center bg-[#12151e] text-[#4b5563]">
         <ImageOff className="w-6 h-6" />
         <span className="text-[10px] mt-1.5">Нет фото</span>
       </div>
@@ -18,11 +18,11 @@ function FavoriteProductImage({ src, alt }) {
       src={src}
       alt={alt}
       width={400}
-      height={400}
+      height={430}
       decoding="async"
       loading="lazy"
       onError={() => setFailed(true)}
-      className="w-full h-full object-contain p-3"
+      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
     />
   );
 }
@@ -45,7 +45,7 @@ export default function FavoritesView({
             Избранное
           </h2>
           <span className="text-xs text-[#7e8696]">
-            Сохранённые позиции: <span className="font-mono-num text-white">{favoriteProducts.length}</span>
+            Сохранённые позиции: <span className="tabular-nums font-semibold text-white">{favoriteProducts.length}</span>
           </span>
         </div>
       </div>
@@ -83,10 +83,11 @@ export default function FavoritesView({
                 haptic.light();
                 onSelectProduct(product);
               }}
-              className="product-card-opt group flex flex-col rounded-xl steel-panel hover:border-white/30 overflow-hidden transition-all duration-200 cursor-pointer"
+              className="product-card-opt group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-all duration-200 cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
-              <div className="relative aspect-[4/4.2] bg-gradient-to-b from-[#12151d] to-[#0b0d12] border-b border-white/8 overflow-hidden">
+              <div className="relative aspect-[4/4.3] bg-[#12151e] overflow-hidden">
                 <FavoriteProductImage src={product.images?.[0]} alt={product.name} />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#0c0e14]/90 via-[#0c0e14]/25 to-transparent" />
                 <button
                   type="button"
                   onClick={(e) => {
@@ -95,19 +96,26 @@ export default function FavoritesView({
                     onToggleFavorite(product.id);
                   }}
                   aria-label="Удалить из избранного"
-                  className="absolute bottom-2 right-2 w-8 h-8 rounded-lg bg-[#06070a]/80 border border-white/15 flex items-center justify-center text-[#94a3b8] hover:text-white transition-colors cursor-pointer"
+                  className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-2">
-                <h4 className="text-xs sm:text-[13px] font-medium text-white leading-[1.3] line-clamp-2 min-h-[2.6em]">
-                  {product.name}
-                </h4>
+              <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+                <div className="space-y-0.5">
+                  {product.brand && (
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7c8596] truncate">
+                      {product.brand}
+                    </div>
+                  )}
+                  <h4 className="text-[13px] font-semibold text-white leading-snug line-clamp-2">
+                    {product.name}
+                  </h4>
+                </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/8">
-                  <span className="text-[13px] sm:text-sm font-mono-num font-bold text-white">
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[15px] font-bold tracking-tight tabular-nums text-white">
                     {formatPrice(product.price)}
                   </span>
                   <button
@@ -118,9 +126,9 @@ export default function FavoritesView({
                       onAddToCart(product, product.variants?.[0] || 'Стандарт', 1);
                     }}
                     aria-label="Добавить в корзину"
-                    className="w-8 h-8 rounded-lg bg-[#151923] border border-white/15 hover:border-white/45 flex items-center justify-center text-white transition-all cursor-pointer shrink-0"
+                    className="w-8 h-8 rounded-xl chrome-btn flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
                   </button>
                 </div>
               </div>

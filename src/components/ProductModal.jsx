@@ -199,7 +199,7 @@ export default function ProductModal({
                     onError={() =>
                       setBrokenImages((prev) => ({ ...prev, [activeImageIndex]: true }))
                     }
-                    className="w-full h-full object-contain p-4 cursor-zoom-in select-none"
+                    className="w-full h-full object-cover cursor-zoom-in select-none"
                   />
                   <button
                     type="button"
@@ -295,11 +295,11 @@ export default function ProductModal({
             </h2>
 
             <div className="flex items-baseline gap-2.5">
-              <span className="text-xl sm:text-2xl font-mono-num font-bold text-white">
+              <span className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight text-white">
                 {formatPrice(priceNum)}
               </span>
               {hasDiscount && (
-                <span className="text-sm font-mono-num text-[#64748b] line-through">
+                <span className="text-sm tabular-nums text-[#64748b] line-through">
                   {formatPrice(oldPriceNum)}
                 </span>
               )}
