@@ -164,7 +164,7 @@ export default function App() {
 
   const syncCatalogFromServer = useCallback(async (force = false) => {
     const now = Date.now();
-    if (!force && now - lastSyncRef.current < 5000) return;
+    if (!force && now - lastSyncRef.current < 30000) return;
     lastSyncRef.current = now;
 
     setIsRefreshing(true);
@@ -228,7 +228,7 @@ export default function App() {
   }, [syncCatalogFromServer]);
 
   useEffect(() => {
-    if (activeTab === 'admin' && role !== ROLES.ADMIN) {
+    if ((activeTab === 'admin' || activeTab === 'accounting') && role !== ROLES.ADMIN) {
       setActiveTab('catalog');
     }
   }, [activeTab, role]);
@@ -880,7 +880,7 @@ export default function App() {
               devRoleOverride={devRoleOverride}
               onChangeDevRole={setDevRoleOverride}
               onOpenAdminPanel={() => {
-                syncCatalogFromServer(true);
+                syncCatalogFromServer(false);
                 setActiveTab('admin');
                 window.scrollTo(0, 0);
               }}
@@ -894,9 +894,16 @@ export default function App() {
               products={products}
               dbConfigured={dbConfigured}
               onSaveProduct={handleSaveProduct}
-              onProductsUpdated={(nextProducts) => {
-                setProducts(nextProducts);
-                store.saveProducts(nextProducts);
+              onProductsUpdated={(lightProducts) => {
+                const byId = new Map(lightProducts.map((lp) => [lp.id, lp]));
+                setProducts((prev) =>
+                  prev.map((p) => {
+                    const patch = byId.get(p.id);
+                    return patch
+                      ? { ...p, costPrice: patch.costPrice, stockQty: patch.stockQty }
+                      : p;
+                  })
+                );
               }}
               onGoToAdminSettings={() => {
                 setAdminRequestedSection('settings');
@@ -961,9 +968,9 @@ export default function App() {
             setCartOpen(true);
             return;
           }
-          if (tab === 'admin' || tab === 'profile' || tab === 'accounting') {
+          if (tab === 'admin' || tab === 'profile') {
             if (tab === 'admin') setAdminRequestedSection('');
-            syncCatalogFromServer(true);
+            syncCatalogFromServer(false);
           }
           setActiveTab(tab);
           window.scrollTo(0, 0);

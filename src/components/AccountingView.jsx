@@ -484,23 +484,27 @@ export default function AccountingView({
   };
 
   const handleSaveInlineStock = async (p) => {
-    if (!onSaveProduct) return;
     const cost = Math.max(0, Math.round(Number(inlineCostInput) || 0));
     const qty = Math.max(0, Math.round(Number(inlineQtyInput) || 0));
     setIsSavingInlineStock(true);
-    const res = await onSaveProduct({
-      ...p,
-      costPrice: cost,
-      stockQty: qty
-    });
-    setIsSavingInlineStock(false);
-    if (res?.ok !== false) {
+    try {
+      const data = await sendAccountingAction('update_product_stock', {
+        productId: p.id,
+        costPrice: cost,
+        stockQty: qty
+      });
       haptic.success();
       setEditingStockId(null);
-      await loadData();
+      if (Array.isArray(data.products)) {
+        setServerProducts(data.products);
+        onProductsUpdated?.(data.products);
+      }
+      if (data.summary) setSummary(data.summary);
       showNotice(`Обновлено: ${p.name}`);
-    } else {
-      showNotice(res?.error || 'Не удалось обновить товар');
+    } catch (err) {
+      showNotice(err?.message || 'Не удалось обновить товар');
+    } finally {
+      setIsSavingInlineStock(false);
     }
   };
 

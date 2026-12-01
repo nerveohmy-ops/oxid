@@ -7,13 +7,15 @@ import {
   isTursoConfigured,
   getTursoDb,
   formatTursoError,
-  mapProductRow,
+  mapAccountingProductRow,
   mapAccountingRow,
   buildAccountingStatement,
   readSettings,
   resolveAccountingChatId,
   recordAuditLog
 } from '../lib/turso.js';
+
+const ACCOUNTING_PRODUCT_SELECT = `SELECT id, name, brand, category, availability, price, cost_price, stock_qty, variants_json FROM products ORDER BY created_at DESC LIMIT 1000`;
 
 const TYPE_LABELS = {
   sale: 'Продажа',
@@ -137,7 +139,7 @@ async function notifyAccountingGroup(chatId, text) {
         parse_mode: 'HTML',
         disable_web_page_preview: true
       }),
-      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(2000) : undefined
     });
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
@@ -192,12 +194,12 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const [entriesRes, productsRes, settings] = await Promise.all([
         db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
-        db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+        db.execute(ACCOUNTING_PRODUCT_SELECT),
         readSettings(db)
       ]);
 
       const entries = entriesRes.rows.map(mapAccountingRow);
-      const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+      const products = productsRes.rows.map(mapAccountingProductRow);
       const summary = computeAccountingSummary(entries, products);
       const chatId = resolveAccountingChatId(settings);
 
@@ -266,11 +268,11 @@ export default async function handler(req, res) {
         let linkedProduct = null;
         if (productId) {
           const prodRes = await db.execute({
-            sql: `SELECT * FROM products WHERE id = ? LIMIT 1`,
+            sql: `SELECT id, name, brand, category, availability, price, cost_price, stock_qty, variants_json FROM products WHERE id = ? LIMIT 1`,
             args: [productId]
           });
           if (prodRes.rows[0]) {
-            linkedProduct = mapProductRow(prodRes.rows[0], { includeInternal: true });
+            linkedProduct = mapAccountingProductRow(prodRes.rows[0]);
           }
         }
 
@@ -367,15 +369,16 @@ export default async function handler(req, res) {
 
         const [entriesRes, productsRes, settings] = await Promise.all([
           db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
-          db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+          db.execute(ACCOUNTING_PRODUCT_SELECT),
           readSettings(db)
         ]);
 
         const entries = entriesRes.rows.map(mapAccountingRow);
-        const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+        const products = productsRes.rows.map(mapAccountingProductRow);
         const summary = computeAccountingSummary(entries, products);
 
-        await recordAuditLog(db, {
+        const chatId = resolveAccountingChatId(settings);
+        const auditPromise = recordAuditLog(db, {
           actor,
           action: 'accounting_add',
           targetId: entry.id,
@@ -389,8 +392,7 @@ export default async function handler(req, res) {
           }
         });
 
-        const chatId = resolveAccountingChatId(settings);
-        let notifyResult = { notified: false };
+        let notifyPromise = Promise.resolve({ notified: false });
         if (chatId) {
           const icon =
             entryType === 'sale'
@@ -431,8 +433,10 @@ export default async function handler(req, res) {
             `💰 Касса: <b>${escapeHtml(formatRub(summary.cashBalance))}</b> | 📈 Прибыль: <b>${escapeHtml(formatRub(summary.netProfit))}</b> | 📦 Склад: <b>${escapeHtml(formatRub(summary.stockValue))}</b>`
           );
 
-          notifyResult = await notifyAccountingGroup(chatId, lines.join('\n'));
+          notifyPromise = notifyAccountingGroup(chatId, lines.join('\n'));
         }
+
+        const [, notifyResult] = await Promise.all([auditPromise, notifyPromise]);
 
         return res.status(200).json({
           ok: true,
@@ -440,7 +444,7 @@ export default async function handler(req, res) {
           entries,
           products,
           summary,
-          notified: notifyResult.notified
+          notified: Boolean(notifyResult?.notified)
         });
       }
 
@@ -488,30 +492,32 @@ export default async function handler(req, res) {
 
         const [entriesRes, productsRes, settings] = await Promise.all([
           db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
-          db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+          db.execute(ACCOUNTING_PRODUCT_SELECT),
           readSettings(db)
         ]);
 
         const entries = entriesRes.rows.map(mapAccountingRow);
-        const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+        const products = productsRes.rows.map(mapAccountingProductRow);
         const summary = computeAccountingSummary(entries, products);
 
-        await recordAuditLog(db, {
+        const chatId = resolveAccountingChatId(settings);
+        const auditPromise = recordAuditLog(db, {
           actor,
           action: 'accounting_delete',
           targetId: entryId,
           details: { entryType: target.entryType, amount: target.amount }
         });
+        const notifyPromise = chatId
+          ? notifyAccountingGroup(
+              chatId,
+              `🗑 <b>Удалена запись учёта (${escapeHtml(TYPE_LABELS[target.entryType] || target.entryType)} ${escapeHtml(formatRub(target.amount))})</b>\n` +
+                `• Удалил: <b>${escapeHtml(actorLabel)}</b>` +
+                (target.productName ? `\n• Товар (остаток откачен): ${escapeHtml(target.productName)}` : '') +
+                `\n💰 Касса: <b>${escapeHtml(formatRub(summary.cashBalance))}</b> | 📈 Прибыль: <b>${escapeHtml(formatRub(summary.netProfit))}</b>`
+            )
+          : Promise.resolve();
 
-        const chatId = resolveAccountingChatId(settings);
-        if (chatId) {
-          const msg =
-            `🗑 <b>Удалена запись учёта (${escapeHtml(TYPE_LABELS[target.entryType] || target.entryType)} ${escapeHtml(formatRub(target.amount))})</b>\n` +
-            `• Удалил: <b>${escapeHtml(actorLabel)}</b>` +
-            (target.productName ? `\n• Товар (остаток откачен): ${escapeHtml(target.productName)}` : '') +
-            `\n💰 Касса: <b>${escapeHtml(formatRub(summary.cashBalance))}</b> | 📈 Прибыль: <b>${escapeHtml(formatRub(summary.netProfit))}</b>`;
-          await notifyAccountingGroup(chatId, msg);
-        }
+        await Promise.all([auditPromise, notifyPromise]);
 
         return res.status(200).json({
           ok: true,
@@ -557,34 +563,68 @@ export default async function handler(req, res) {
         await db.batch(stmts, 'write');
 
         const [productsRes, settings] = await Promise.all([
-          db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+          db.execute(ACCOUNTING_PRODUCT_SELECT),
           readSettings(db)
         ]);
 
-        const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+        const products = productsRes.rows.map(mapAccountingProductRow);
         const summary = computeAccountingSummary([], products);
 
-        await recordAuditLog(db, {
+        const chatId = resolveAccountingChatId(settings);
+        const auditPromise = recordAuditLog(db, {
           actor,
           action: 'accounting_clear',
           targetId: 'all',
           details: { clearedCount: existingEntries.length }
         });
+        const notifyPromise =
+          chatId && existingEntries.length > 0
+            ? notifyAccountingGroup(
+                chatId,
+                `🧹 <b>Журнал учёта очищен</b> (удалено записей: ${existingEntries.length})\n` +
+                  `• Выполнил: <b>${escapeHtml(actorLabel)}</b>\n` +
+                  `• Остатки по тестовым операциям откатаны\n` +
+                  `💰 Касса: <b>0 ₽</b> | 📦 Склад: <b>${escapeHtml(formatRub(summary.stockValue))}</b>`
+              )
+            : Promise.resolve();
 
-        const chatId = resolveAccountingChatId(settings);
-        if (chatId && existingEntries.length > 0) {
-          const msg =
-            `🧹 <b>Журнал учёта очищен</b> (удалено записей: ${existingEntries.length})\n` +
-            `• Выполнил: <b>${escapeHtml(actorLabel)}</b>\n` +
-            `• Остатки по тестовым операциям откатаны\n` +
-            `💰 Касса: <b>0 ₽</b> | 📦 Склад: <b>${escapeHtml(formatRub(summary.stockValue))}</b>`;
-          await notifyAccountingGroup(chatId, msg);
-        }
+        await Promise.all([auditPromise, notifyPromise]);
 
         return res.status(200).json({
           ok: true,
           clearedCount: existingEntries.length,
           entries: [],
+          products,
+          summary
+        });
+      }
+
+      case 'update_product_stock': {
+        const productId = typeof payload?.productId === 'string' ? payload.productId.trim() : '';
+        if (!productId || productId.length > 120) {
+          return res.status(400).json({ ok: false, error: 'Некорректный ID товара' });
+        }
+        const costPrice = Math.max(0, Math.round(Number(payload?.costPrice) || 0));
+        const stockQty = Math.max(0, Math.round(Number(payload?.stockQty) || 0));
+        if (!Number.isFinite(costPrice) || costPrice > 100000000 || !Number.isFinite(stockQty) || stockQty > 1000000) {
+          return res.status(400).json({ ok: false, error: 'Некорректная цена или остаток' });
+        }
+
+        await db.execute({
+          sql: `UPDATE products SET cost_price = ?, stock_qty = ? WHERE id = ?`,
+          args: [costPrice, stockQty, productId]
+        });
+
+        const [entriesRes, productsRes] = await Promise.all([
+          db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
+          db.execute(ACCOUNTING_PRODUCT_SELECT)
+        ]);
+        const entries = entriesRes.rows.map(mapAccountingRow);
+        const products = productsRes.rows.map(mapAccountingProductRow);
+        const summary = computeAccountingSummary(entries, products);
+
+        return res.status(200).json({
+          ok: true,
           products,
           summary
         });
