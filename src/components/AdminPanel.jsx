@@ -362,6 +362,9 @@ export default function AdminPanel({
       oldPrice: oldPrice && oldPrice > normalizedPrice ? Math.round(oldPrice) : null,
       costPrice: Math.round(costPrice),
       stockQty: Math.round(stockQty),
+      variantStock: editingProduct.id
+        ? products.find((p) => p.id === editingProduct.id)?.variantStock || {}
+        : {},
       variants: finalVariants,
       unavailableVariants: finalUnavailable,
       images: editingProduct.images,

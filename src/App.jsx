@@ -45,6 +45,7 @@ const sameProductSnapshot = (a, b) => {
     (a.oldPrice ?? null) === (b.oldPrice ?? null) &&
     Number(a.costPrice || 0) === Number(b.costPrice || 0) &&
     Number(a.stockQty || 0) === Number(b.stockQty || 0) &&
+    JSON.stringify(a.variantStock || {}) === JSON.stringify(b.variantStock || {}) &&
     (a.description || '') === (b.description || '') &&
     JSON.stringify(a.variants || []) === JSON.stringify(b.variants || []) &&
     JSON.stringify(a.unavailableVariants || []) === JSON.stringify(b.unavailableVariants || []) &&
@@ -900,7 +901,15 @@ export default function App() {
                   prev.map((p) => {
                     const patch = byId.get(p.id);
                     return patch
-                      ? { ...p, costPrice: patch.costPrice, stockQty: patch.stockQty }
+                      ? {
+                          ...p,
+                          price: patch.price ?? p.price,
+                          variants: patch.variants ?? p.variants,
+                          unavailableVariants: patch.unavailableVariants ?? p.unavailableVariants,
+                          costPrice: patch.costPrice,
+                          stockQty: patch.stockQty,
+                          variantStock: patch.variantStock ?? p.variantStock
+                        }
                       : p;
                   })
                 );

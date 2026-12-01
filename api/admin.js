@@ -12,7 +12,9 @@ import {
   buildProductStatement,
   buildInfoStatement,
   readSettings,
-  recordAuditLog
+  recordAuditLog,
+  sanitizeVariantStockMap,
+  sumVariantStockQty
 } from '../lib/turso.js';
 import { fetchChannelProductsToImport } from '../lib/channelImport.js';
 
@@ -160,6 +162,9 @@ function validateProductPayload(p) {
     stockQty = Math.round(parsedStock);
   }
 
+  const variantStock = sanitizeVariantStockMap(p.variantStock);
+  const finalStockQty = sumVariantStockQty(variantStock, stockQty);
+
   const createdAt =
     typeof p.createdAt === 'string' && Number.isFinite(Date.parse(p.createdAt))
       ? new Date(p.createdAt).toISOString()
@@ -181,7 +186,8 @@ function validateProductPayload(p) {
       description: descCheck.value,
       details,
       costPrice,
-      stockQty,
+      stockQty: finalStockQty,
+      variantStock,
       createdAt
     }
   };

@@ -15,7 +15,8 @@ import {
   Check,
   X,
   ChevronDown,
-  Pencil
+  Pencil,
+  CloudDownload
 } from 'lucide-react';
 import { fetchAccountingData, sendAccountingAction } from '../utils/api';
 import { haptic, registerBackHandler } from '../utils/telegram';
@@ -147,11 +148,13 @@ export default function AccountingView({
   const [isClearingAll, setIsClearingAll] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
-  // Inline stock & cost editor inside "Склад"
+  // Inline per-flavor stock & cost editor inside "Склад"
   const [editingStockId, setEditingStockId] = useState(null);
   const [inlineCostInput, setInlineCostInput] = useState('');
   const [inlineQtyInput, setInlineQtyInput] = useState('');
+  const [inlineVariantStock, setInlineVariantStock] = useState({});
   const [isSavingInlineStock, setIsSavingInlineStock] = useState(false);
+  const [isSyncingTg, setIsSyncingTg] = useState(false);
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -237,11 +240,27 @@ export default function AccountingView({
     let unpricedCount = 0;
     const list = [...serverProducts];
     for (const p of list) {
-      const qty = Math.max(0, Math.round(Number(p.stockQty) || 0));
-      const cost = Math.max(0, Math.round(Number(p.costPrice) || 0));
-      totalUnits += qty;
-      totalCostValue += qty * cost;
-      if (cost <= 0) unpricedCount += 1;
+      const baseCost = Math.max(0, Math.round(Number(p.costPrice) || 0));
+      const vEntries = p.variantStock && typeof p.variantStock === 'object' ? Object.values(p.variantStock) : [];
+      let pUnits = 0;
+      let pCostVal = 0;
+      let hasCost = baseCost > 0;
+      if (vEntries.length > 0) {
+        for (const v of vEntries) {
+          const q = Math.max(0, Math.round(Number(v?.qty) || 0));
+          const c = Math.max(0, Math.round(Number(v?.cost) || 0));
+          const effCost = c > 0 ? c : baseCost;
+          if (effCost > 0) hasCost = true;
+          pUnits += q;
+          pCostVal += q * effCost;
+        }
+      } else {
+        pUnits = Math.max(0, Math.round(Number(p.stockQty) || 0));
+        pCostVal = pUnits * baseCost;
+      }
+      totalUnits += pUnits;
+      totalCostValue += pCostVal;
+      if (!hasCost) unpricedCount += 1;
     }
     const q = stockSearch.trim().toLowerCase();
     const filtered = q
@@ -283,6 +302,19 @@ export default function AccountingView({
     }
   };
 
+  const pickFirstAvailableVariant = (p) => {
+    const vars = Array.isArray(p?.variants) ? p.variants : [];
+    const unavail = new Set(Array.isArray(p?.unavailableVariants) ? p.unavailableVariants : []);
+    return vars.find((v) => !unavail.has(v)) || vars[0] || '';
+  };
+
+  const resolveVariantUnitCost = (p, variantName) => {
+    if (!p) return 0;
+    const vCost = Number(p.variantStock?.[variantName]?.cost) || 0;
+    if (vCost > 0) return Math.round(vCost);
+    return Math.max(0, Math.round(Number(p.costPrice) || 0));
+  };
+
   const openEntryModal = (type, presetProduct = null) => {
     haptic.light();
     setFormError('');
@@ -291,7 +323,8 @@ export default function AccountingView({
     setProductQuery('');
     setSelectedProductId(presetProduct ? presetProduct.id : '');
     setCustomItemName('');
-    setSelectedVariant(presetProduct?.variants?.[0] || '');
+    const firstVar = presetProduct ? pickFirstAvailableVariant(presetProduct) : '';
+    setSelectedVariant(firstVar);
     setQtyInput('1');
     setAdjDirection('in');
     setPaymentMethod('cash');
@@ -300,7 +333,8 @@ export default function AccountingView({
 
     if (presetProduct) {
       const priceStr = presetProduct.price > 0 ? String(presetProduct.price) : '';
-      const costStr = presetProduct.costPrice > 0 ? String(presetProduct.costPrice) : '';
+      const resolvedCost = resolveVariantUnitCost(presetProduct, firstVar);
+      const costStr = resolvedCost > 0 ? String(resolvedCost) : '';
       setUnitPriceInput(priceStr);
       setUnitCostInput(costStr);
       if (type === 'sale') setAmountInput(priceStr);
@@ -324,30 +358,46 @@ export default function AccountingView({
     }
     if (selectedProductObj) {
       const qty = Math.max(1, Math.round(Number(qtyInput) || 1));
+      const resolvedCost = resolveVariantUnitCost(selectedProductObj, selectedVariant);
       if (nextType === 'sale' && selectedProductObj.price > 0) {
         setUnitPriceInput(String(selectedProductObj.price));
+        setUnitCostInput(resolvedCost > 0 ? String(resolvedCost) : '');
         setAmountInput(String(selectedProductObj.price * qty));
-      } else if (nextType === 'purchase' && selectedProductObj.costPrice > 0) {
-        setUnitCostInput(String(selectedProductObj.costPrice));
-        setAmountInput(String(selectedProductObj.costPrice * qty));
+      } else if (nextType === 'purchase' && resolvedCost > 0) {
+        setUnitCostInput(String(resolvedCost));
+        setAmountInput(String(resolvedCost * qty));
       }
     }
   };
 
   const handleSelectProductInModal = (p) => {
     haptic.select();
+    const firstVar = pickFirstAvailableVariant(p);
     setSelectedProductId(p.id);
-    setSelectedVariant(p.variants?.[0] || '');
+    setSelectedVariant(firstVar);
     setProductPickerOpen(false);
     const qty = Math.max(1, Math.round(Number(qtyInput) || 1));
     const uPrice = Math.max(0, Math.round(Number(p.price) || 0));
-    const uCost = Math.max(0, Math.round(Number(p.costPrice) || 0));
+    const uCost = resolveVariantUnitCost(p, firstVar);
     setUnitPriceInput(uPrice > 0 ? String(uPrice) : '');
     setUnitCostInput(uCost > 0 ? String(uCost) : '');
     if (formType === 'sale' && uPrice > 0) {
       setAmountInput(String(uPrice * qty));
     } else if (formType === 'purchase' && uCost > 0) {
       setAmountInput(String(uCost * qty));
+    }
+  };
+
+  const handleSelectVariantInModal = (v) => {
+    haptic.select();
+    setSelectedVariant(v);
+    if (selectedProductObj) {
+      const resolvedCost = resolveVariantUnitCost(selectedProductObj, v);
+      setUnitCostInput(resolvedCost > 0 ? String(resolvedCost) : '');
+      if (formType === 'purchase' && resolvedCost > 0) {
+        const qty = Math.max(1, Math.round(Number(qtyInput) || 1));
+        setAmountInput(String(resolvedCost * qty));
+      }
     }
   };
 
@@ -479,19 +529,67 @@ export default function AccountingView({
   const handleStartInlineStock = (p) => {
     haptic.light();
     setEditingStockId(p.id);
-    setInlineCostInput(String(Math.max(0, Math.round(Number(p.costPrice) || 0))));
+    const baseCost = Math.max(0, Math.round(Number(p.costPrice) || 0));
+    setInlineCostInput(baseCost > 0 ? String(baseCost) : '');
     setInlineQtyInput(String(Math.max(0, Math.round(Number(p.stockQty) || 0))));
+
+    const unavailSet = new Set(Array.isArray(p.unavailableVariants) ? p.unavailableVariants : []);
+    const existingMap = p.variantStock && typeof p.variantStock === 'object' ? p.variantStock : {};
+    const draft = {};
+    for (const v of Array.isArray(p.variants) ? p.variants : []) {
+      const existing = existingMap[v];
+      if (existing) {
+        draft[v] = {
+          qty: String(Math.max(0, Math.round(Number(existing.qty) || 0))),
+          cost: existing.cost > 0 ? String(Math.round(Number(existing.cost))) : ''
+        };
+      } else {
+        draft[v] = {
+          qty: unavailSet.has(v) ? '0' : '0',
+          cost: ''
+        };
+      }
+    }
+    setInlineVariantStock(draft);
+  };
+
+  const handleApplyBaseCostToAllFlavors = () => {
+    haptic.select();
+    const costNum = Math.max(0, Math.round(Number(inlineCostInput) || 0));
+    if (costNum <= 0) return;
+    setInlineVariantStock((prev) => {
+      const next = {};
+      for (const [k, v] of Object.entries(prev)) {
+        next[k] = { ...v, cost: String(costNum) };
+      }
+      return next;
+    });
   };
 
   const handleSaveInlineStock = async (p) => {
     const cost = Math.max(0, Math.round(Number(inlineCostInput) || 0));
-    const qty = Math.max(0, Math.round(Number(inlineQtyInput) || 0));
+    const fallbackQty = Math.max(0, Math.round(Number(inlineQtyInput) || 0));
+
+    const cleanVariantStock = {};
+    let totalQty = 0;
+    const keys = Object.keys(inlineVariantStock);
+    if (keys.length > 0) {
+      for (const k of keys) {
+        const entry = inlineVariantStock[k];
+        const q = Math.max(0, Math.round(Number(entry?.qty) || 0));
+        const c = Math.max(0, Math.round(Number(entry?.cost) || 0));
+        cleanVariantStock[k] = { qty: q, cost: c };
+        totalQty += q;
+      }
+    }
+
     setIsSavingInlineStock(true);
     try {
       const data = await sendAccountingAction('update_product_stock', {
         productId: p.id,
         costPrice: cost,
-        stockQty: qty
+        stockQty: keys.length > 0 ? totalQty : fallbackQty,
+        variantStock: cleanVariantStock
       });
       haptic.success();
       setEditingStockId(null);
@@ -505,6 +603,28 @@ export default function AccountingView({
       showNotice(err?.message || 'Не удалось обновить товар');
     } finally {
       setIsSavingInlineStock(false);
+    }
+  };
+
+  const handleSyncFromTg = async () => {
+    if (isSyncingTg) return;
+    haptic.light();
+    setIsSyncingTg(true);
+    try {
+      const data = await sendAccountingAction('sync_from_tg', {});
+      haptic.success();
+      if (Array.isArray(data.products)) {
+        setServerProducts(data.products);
+        onProductsUpdated?.(data.products);
+      }
+      if (data.summary) setSummary(data.summary);
+      showNotice(
+        `Подтянуто с ТГ: ${data.availableFlavorCount || 0} вкусов в наличии`
+      );
+    } catch (err) {
+      showNotice(err?.message || 'Ошибка синхронизации с каналом ТГ');
+    } finally {
+      setIsSyncingTg(false);
     }
   };
 
@@ -1034,13 +1154,26 @@ export default function AccountingView({
       {/* SUBTAB: STOCK */}
       {subTab === 'stock' && (
         <div className="space-y-2.5">
-          {stockMetrics.unpricedCount > 0 && (
-            <div className="px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/12 text-[11px] text-[#cbd5e1]">
-              Нажмите карандаш <Pencil className="w-3 h-3 inline mx-0.5" /> на товаре, чтобы указать его{' '}
-              <strong className="text-white">закупочную цену</strong> и{' '}
-              <strong className="text-white">остаток (шт.)</strong> — тогда прибыль с продаж посчитается автоматически.
+          {/* Sync Live Flavors & Availability from @oxidvapeshop */}
+          <div className="p-3 rounded-2xl steel-panel flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-white">
+                Подтянуть наличие с @oxidvapeshop
+              </div>
+              <p className="text-[10px] text-[#8f98a8] leading-snug">
+                Загрузит все доступные вкусы из постов ТГ (убирая ❌) — останется указать цену за 1 шт и количество.
+              </p>
             </div>
-          )}
+            <button
+              type="button"
+              disabled={isSyncingTg}
+              onClick={handleSyncFromTg}
+              className="px-3.5 py-2.5 rounded-xl chrome-btn text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <CloudDownload className={`w-4 h-4 ${isSyncingTg ? 'animate-pulse' : ''}`} />
+              <span>{isSyncingTg ? 'Тяну из ТГ...' : 'Подтянуть с ТГ'}</span>
+            </button>
+          </div>
 
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#7e8696] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1057,13 +1190,29 @@ export default function AccountingView({
             {stockMetrics.filtered.map((p) => {
               const qty = Math.max(0, Math.round(Number(p.stockQty) || 0));
               const cost = Math.max(0, Math.round(Number(p.costPrice) || 0));
+              const unavailSet = new Set(Array.isArray(p.unavailableVariants) ? p.unavailableVariants : []);
+              const pVariants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : ['Стандарт'];
+              const availableVariants = pVariants.filter((v) => !unavailSet.has(v));
+              const outVariants = pVariants.filter((v) => unavailSet.has(v));
               const unitMargin = p.price > 0 && cost > 0 ? p.price - cost : null;
               const isEditingRow = editingStockId === p.id;
+
+              const updateInlineVar = (varName, patch) => {
+                setInlineVariantStock((prev) => ({
+                  ...prev,
+                  [varName]: { ...(prev[varName] || { qty: '0', cost: '' }), ...patch }
+                }));
+              };
 
               return (
                 <div key={p.id} className="p-3.5 rounded-2xl steel-panel space-y-2.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="min-w-0">
+                    <div
+                      onClick={() =>
+                        isEditingRow ? setEditingStockId(null) : handleStartInlineStock(p)
+                      }
+                      className="min-w-0 cursor-pointer"
+                    >
                       <div className="text-xs font-semibold text-white truncate">
                         {p.brand ? `${p.brand} · ` : ''}
                         {p.name}
@@ -1074,16 +1223,20 @@ export default function AccountingView({
                         </span>
                         <span>·</span>
                         <span>
-                          Закуп: <strong className="text-white font-mono-num">{formatRub(cost)}</strong>
+                          Закуп 1шт: <strong className="text-white font-mono-num">{formatRub(cost)}</strong>
                         </span>
                         {unitMargin !== null && (
                           <>
                             <span>·</span>
                             <span className={unitMargin >= 0 ? 'text-emerald-300' : 'text-red-300'}>
-                              +{formatRub(unitMargin)}/шт
+                              +{formatRub(unitMargin)}
                             </span>
                           </>
                         )}
+                        <span>·</span>
+                        <span className="text-[#94a3b8]">
+                          вкус. в наличии: {availableVariants.length}
+                        </span>
                       </div>
                     </div>
 
@@ -1097,22 +1250,21 @@ export default function AccountingView({
                       >
                         {qty} шт.
                       </span>
-                      {onSaveProduct && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            isEditingRow ? setEditingStockId(null) : handleStartInlineStock(p)
-                          }
-                          aria-label="Редактировать закуп и остаток"
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${
-                            isEditingRow
-                              ? 'chrome-btn border-white'
-                              : 'bg-[#06070a] border-white/15 text-[#94a3b8] hover:text-white'
-                          }`}
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isEditingRow ? setEditingStockId(null) : handleStartInlineStock(p)
+                        }
+                        aria-label="Открыть вкусы и закуп"
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 cursor-pointer ${
+                          isEditingRow
+                            ? 'chrome-btn border-white font-semibold'
+                            : 'bg-[#06070a] border-white/15 text-[#cbd5e1] hover:text-white'
+                        }`}
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Вкусы</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEntryModal('sale', p)}
@@ -1131,35 +1283,117 @@ export default function AccountingView({
                   </div>
 
                   {isEditingRow && (
-                    <div className="pt-2.5 border-t border-white/10 grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-[#8f98a8]">Закуп / шт (₽)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={inlineCostInput}
-                          onChange={(e) => setInlineCostInput(e.target.value)}
-                          className="w-full bg-[#06070a] border border-white/20 text-white text-xs px-2.5 py-2 rounded-xl outline-none"
-                        />
+                    <div className="pt-3 border-t border-white/10 space-y-3">
+                      {/* Base cost per 1 unit + Apply to all */}
+                      <div className="flex items-end gap-2">
+                        <div className="flex-1 space-y-1">
+                          <label className="text-[10px] text-[#8f98a8] block">
+                            Цена 1 банки / шт в закупе (₽)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={inlineCostInput}
+                            onChange={(e) => setInlineCostInput(e.target.value)}
+                            placeholder="Например: 350"
+                            className="w-full bg-[#06070a] border border-white/20 text-white text-xs font-mono-num px-3 py-2 rounded-xl outline-none"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleApplyBaseCostToAllFlavors}
+                          className="h-[34px] px-3 rounded-xl bg-white/10 border border-white/20 hover:border-white/40 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
+                        >
+                          Всем вкусам
+                        </button>
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] text-[#8f98a8]">Остаток (шт.)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={inlineQtyInput}
-                          onChange={(e) => setInlineQtyInput(e.target.value)}
-                          className="w-full bg-[#06070a] border border-white/20 text-white text-xs px-2.5 py-2 rounded-xl outline-none"
-                        />
+
+                      {/* Available flavors list (pulled from TG) */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] text-[#8f98a8]">
+                          <span>Вкусы в наличии ({availableVariants.length}):</span>
+                          <span>Закуп (₽) · Остаток (шт)</span>
+                        </div>
+                        <div className="max-h-64 overflow-y-auto scroll-touch divide-y divide-white/8 rounded-xl bg-[#06070a] border border-white/12">
+                          {(availableVariants.length > 0 ? availableVariants : pVariants).map((v) => {
+                            const vObj = inlineVariantStock[v] || { qty: '0', cost: '' };
+                            const qNum = Math.max(0, Math.round(Number(vObj.qty) || 0));
+                            return (
+                              <div
+                                key={v}
+                                className="px-2.5 py-2 flex items-center justify-between gap-2"
+                              >
+                                <span className="text-[11px] text-white truncate flex-1 min-w-0">
+                                  {v}
+                                </span>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={vObj.cost}
+                                    onChange={(e) => updateInlineVar(v, { cost: e.target.value })}
+                                    placeholder={inlineCostInput || '0'}
+                                    className="w-16 bg-[#0b0d14] border border-white/15 text-white text-[11px] font-mono-num px-2 py-1 rounded-lg text-center outline-none"
+                                    title="Закуп за 1 шт этого вкуса"
+                                  />
+                                  <div className="flex items-center bg-[#0b0d14] border border-white/15 rounded-lg overflow-hidden h-7">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        haptic.select();
+                                        updateInlineVar(v, { qty: String(Math.max(0, qNum - 1)) });
+                                      }}
+                                      className="w-6 h-full flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
+                                    >
+                                      <Minus className="w-3 h-3" />
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={vObj.qty}
+                                      onChange={(e) => updateInlineVar(v, { qty: e.target.value })}
+                                      className="w-8 bg-transparent text-center text-white text-[11px] font-mono-num font-bold outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        haptic.select();
+                                        updateInlineVar(v, { qty: String(qNum + 1) });
+                                      }}
+                                      className="w-6 h-full flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {outVariants.length > 0 && (
+                          <p className="text-[10px] text-[#7e8696]">
+                            Отмечены ❌ в ТГ (0 шт): {outVariants.join(', ')}
+                          </p>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        disabled={isSavingInlineStock}
-                        onClick={() => handleSaveInlineStock(p)}
-                        className="col-span-2 sm:col-span-1 py-2 px-3 rounded-xl chrome-btn text-xs font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {isSavingInlineStock ? 'Сохр...' : 'Сохранить'}
-                      </button>
+
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingStockId(null)}
+                          className="px-3.5 py-2 rounded-xl bg-[#06070a] border border-white/15 text-xs text-[#94a3b8] cursor-pointer"
+                        >
+                          Закрыть
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingInlineStock}
+                          onClick={() => handleSaveInlineStock(p)}
+                          className="px-4 py-2 rounded-xl chrome-btn text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingInlineStock ? 'Сохранение...' : 'Сохранить склад'}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1321,23 +1555,27 @@ export default function AccountingView({
                           <span className="text-white font-medium">{selectedVariant || '—'}</span>
                         </label>
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                          {selectedProductObj.variants.map((v) => (
-                            <button
-                              key={v}
-                              type="button"
-                              onClick={() => {
-                                haptic.select();
-                                setSelectedVariant(v);
-                              }}
-                              className={`px-3 py-1.5 rounded-lg text-[11px] border shrink-0 whitespace-nowrap cursor-pointer ${
-                                selectedVariant === v
-                                  ? 'chrome-btn border-white font-semibold'
-                                  : 'bg-[#06070a] border-white/12 text-[#94a3b8]'
-                              }`}
-                            >
-                              {v}
-                            </button>
-                          ))}
+                          {selectedProductObj.variants.map((v) => {
+                            const vQty = selectedProductObj.variantStock?.[v]?.qty;
+                            const isUnavail = (selectedProductObj.unavailableVariants || []).includes(v);
+                            return (
+                              <button
+                                key={v}
+                                type="button"
+                                onClick={() => handleSelectVariantInModal(v)}
+                                className={`px-3 py-1.5 rounded-lg text-[11px] border shrink-0 whitespace-nowrap cursor-pointer ${
+                                  selectedVariant === v
+                                    ? 'chrome-btn border-white font-semibold'
+                                    : isUnavail
+                                      ? 'bg-[#06070a] border-white/8 text-[#5b6475] line-through'
+                                      : 'bg-[#06070a] border-white/12 text-[#94a3b8]'
+                                }`}
+                              >
+                                {v}
+                                {Number.isFinite(vQty) ? ` (${vQty})` : ''}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     )}

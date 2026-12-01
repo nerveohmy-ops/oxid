@@ -7,15 +7,21 @@ import {
   isTursoConfigured,
   getTursoDb,
   formatTursoError,
+  mapProductRow,
   mapAccountingProductRow,
   mapAccountingRow,
   buildAccountingStatement,
+  buildProductStatement,
+  sanitizeVariantStockMap,
+  sumVariantStockQty,
+  computeProductStockValue,
   readSettings,
   resolveAccountingChatId,
   recordAuditLog
 } from '../lib/turso.js';
+import { fetchChannelProductsToImport } from '../lib/channelImport.js';
 
-const ACCOUNTING_PRODUCT_SELECT = `SELECT id, name, brand, category, availability, price, cost_price, stock_qty, variants_json FROM products ORDER BY created_at DESC LIMIT 1000`;
+const ACCOUNTING_PRODUCT_SELECT = `SELECT id, name, brand, category, availability, price, cost_price, stock_qty, variants_json, unavailable_variants_json, variant_stock_json FROM products ORDER BY created_at DESC LIMIT 1000`;
 
 const TYPE_LABELS = {
   sale: 'Продажа',
@@ -97,10 +103,8 @@ export function computeAccountingSummary(entries, products = []) {
   let stockValue = 0;
   let stockUnits = 0;
   for (const p of products) {
-    const qty = Math.max(0, Math.round(Number(p.stockQty) || 0));
-    const cost = Math.max(0, Math.round(Number(p.costPrice) || 0));
-    stockUnits += qty;
-    stockValue += qty * cost;
+    stockUnits += sumVariantStockQty(p.variantStock, p.stockQty);
+    stockValue += computeProductStockValue(p);
   }
 
   const cashBalance = revenue - purchases - expenses + adjustments;
@@ -268,7 +272,7 @@ export default async function handler(req, res) {
         let linkedProduct = null;
         if (productId) {
           const prodRes = await db.execute({
-            sql: `SELECT id, name, brand, category, availability, price, cost_price, stock_qty, variants_json FROM products WHERE id = ? LIMIT 1`,
+            sql: `SELECT id, name, brand, category, availability, price, cost_price, stock_qty, variants_json, unavailable_variants_json, variant_stock_json FROM products WHERE id = ? LIMIT 1`,
             args: [productId]
           });
           if (prodRes.rows[0]) {
@@ -321,7 +325,9 @@ export default async function handler(req, res) {
         if (entryType === 'sale') {
           if (unitPrice <= 0) unitPrice = Math.round(amount / quantity);
           if (unitCost <= 0 && linkedProduct) {
-            unitCost = Math.max(0, Math.round(Number(linkedProduct.costPrice) || 0));
+            const vEntry = variant ? linkedProduct.variantStock?.[variant] : null;
+            const vCost = vEntry && Number(vEntry.cost) > 0 ? Math.round(Number(vEntry.cost)) : 0;
+            unitCost = vCost > 0 ? vCost : Math.max(0, Math.round(Number(linkedProduct.costPrice) || 0));
           }
         } else if (entryType === 'purchase') {
           if (unitCost <= 0) unitCost = Math.round(amount / quantity);
@@ -349,18 +355,48 @@ export default async function handler(req, res) {
         let nextStockQty = linkedProduct ? linkedProduct.stockQty : null;
 
         if (linkedProduct) {
+          const nextVariantStock = sanitizeVariantStockMap(linkedProduct.variantStock);
+          const hasVariantMap = Object.keys(nextVariantStock).length > 0;
+          const targetVarKey = variant || '';
+
           if (entryType === 'sale') {
-            nextStockQty = Math.max(0, (linkedProduct.stockQty || 0) - quantity);
+            if (targetVarKey && (hasVariantMap || nextVariantStock[targetVarKey] !== undefined)) {
+              const curVar = nextVariantStock[targetVarKey] || {
+                qty: 0,
+                cost: linkedProduct.costPrice || 0
+              };
+              nextVariantStock[targetVarKey] = {
+                qty: Math.max(0, (curVar.qty || 0) - quantity),
+                cost: curVar.cost || 0
+              };
+              nextStockQty = sumVariantStockQty(nextVariantStock);
+            } else {
+              nextStockQty = Math.max(0, (linkedProduct.stockQty || 0) - quantity);
+            }
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ? WHERE id = ?`,
-              args: [nextStockQty, linkedProduct.id]
+              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
+              args: [nextStockQty, JSON.stringify(nextVariantStock), linkedProduct.id]
             });
           } else if (entryType === 'purchase') {
-            nextStockQty = Math.max(0, (linkedProduct.stockQty || 0) + quantity);
-            const nextCost = unitCost > 0 ? unitCost : linkedProduct.costPrice || 0;
+            const nextBaseCost = linkedProduct.costPrice > 0 ? linkedProduct.costPrice : unitCost;
+            if (targetVarKey) {
+              const curVar = nextVariantStock[targetVarKey] || { qty: 0, cost: 0 };
+              nextVariantStock[targetVarKey] = {
+                qty: Math.max(0, (curVar.qty || 0) + quantity),
+                cost: unitCost > 0 ? unitCost : curVar.cost || nextBaseCost
+              };
+              nextStockQty = sumVariantStockQty(nextVariantStock);
+            } else {
+              nextStockQty = Math.max(0, (linkedProduct.stockQty || 0) + quantity);
+            }
+            const updatedBaseCost = targetVarKey
+              ? nextBaseCost
+              : unitCost > 0
+                ? unitCost
+                : linkedProduct.costPrice || 0;
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ?, cost_price = ? WHERE id = ?`,
-              args: [nextStockQty, nextCost, linkedProduct.id]
+              sql: `UPDATE products SET stock_qty = ?, cost_price = ?, variant_stock_json = ? WHERE id = ?`,
+              args: [nextStockQty, updatedBaseCost, JSON.stringify(nextVariantStock), linkedProduct.id]
             });
           }
         }
@@ -472,18 +508,31 @@ export default async function handler(req, res) {
 
         if (target.productId && (target.entryType === 'sale' || target.entryType === 'purchase')) {
           const prodRes = await db.execute({
-            sql: `SELECT stock_qty FROM products WHERE id = ? LIMIT 1`,
+            sql: `SELECT stock_qty, variant_stock_json FROM products WHERE id = ? LIMIT 1`,
             args: [target.productId]
           });
           if (prodRes.rows[0]) {
-            const curQty = Math.max(0, Math.round(Number(prodRes.rows[0].stock_qty) || 0));
-            const revertedQty =
-              target.entryType === 'sale'
-                ? curQty + target.quantity
-                : Math.max(0, curQty - target.quantity);
+            const delta = target.entryType === 'sale' ? target.quantity : -target.quantity;
+            let vStock = {};
+            try {
+              vStock = sanitizeVariantStockMap(JSON.parse(prodRes.rows[0].variant_stock_json || '{}'));
+            } catch {
+              vStock = {};
+            }
+            let revertedQty;
+            if (target.variant && vStock[target.variant]) {
+              vStock[target.variant] = {
+                ...vStock[target.variant],
+                qty: Math.max(0, (vStock[target.variant].qty || 0) + delta)
+              };
+              revertedQty = sumVariantStockQty(vStock);
+            } else {
+              const curQty = Math.max(0, Math.round(Number(prodRes.rows[0].stock_qty) || 0));
+              revertedQty = Math.max(0, curQty + delta);
+            }
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ? WHERE id = ?`,
-              args: [revertedQty, target.productId]
+              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
+              args: [revertedQty, JSON.stringify(vStock), target.productId]
             });
           }
         }
@@ -536,26 +585,56 @@ export default async function handler(req, res) {
         const stockDeltaByProduct = new Map();
         for (const e of existingEntries) {
           if (!e.productId) continue;
-          const prevDelta = stockDeltaByProduct.get(e.productId) || 0;
-          if (e.entryType === 'sale') {
-            stockDeltaByProduct.set(e.productId, prevDelta + e.quantity);
-          } else if (e.entryType === 'purchase') {
-            stockDeltaByProduct.set(e.productId, prevDelta - e.quantity);
+          const delta = e.entryType === 'sale' ? e.quantity : e.entryType === 'purchase' ? -e.quantity : 0;
+          if (!delta) continue;
+          if (!stockDeltaByProduct.has(e.productId)) {
+            stockDeltaByProduct.set(e.productId, { total: 0, byVariant: {} });
+          }
+          const rec = stockDeltaByProduct.get(e.productId);
+          rec.total += delta;
+          if (e.variant) {
+            rec.byVariant[e.variant] = (rec.byVariant[e.variant] || 0) + delta;
           }
         }
 
         const stmts = [{ sql: `DELETE FROM accounting_entries`, args: [] }];
         if (stockDeltaByProduct.size > 0) {
-          const prodRows = await db.execute(`SELECT id, stock_qty FROM products LIMIT 1000`);
-          const stockMap = new Map(
-            prodRows.rows.map((r) => [r.id, Math.max(0, Math.round(Number(r.stock_qty) || 0))])
+          const prodRows = await db.execute(
+            `SELECT id, stock_qty, variant_stock_json FROM products LIMIT 1000`
           );
-          for (const [prodId, delta] of stockDeltaByProduct.entries()) {
-            if (!stockMap.has(prodId) || delta === 0) continue;
-            const nextQty = Math.max(0, stockMap.get(prodId) + delta);
+          const stockMap = new Map();
+          for (const r of prodRows.rows) {
+            let vStock = {};
+            try {
+              vStock = sanitizeVariantStockMap(JSON.parse(r.variant_stock_json || '{}'));
+            } catch {
+              vStock = {};
+            }
+            stockMap.set(r.id, {
+              qty: Math.max(0, Math.round(Number(r.stock_qty) || 0)),
+              vStock
+            });
+          }
+          for (const [prodId, rec] of stockDeltaByProduct.entries()) {
+            const cur = stockMap.get(prodId);
+            if (!cur) continue;
+            const nextVStock = { ...cur.vStock };
+            let usedVariantRollback = false;
+            for (const [varName, vDelta] of Object.entries(rec.byVariant)) {
+              if (nextVStock[varName] && vDelta !== 0) {
+                usedVariantRollback = true;
+                nextVStock[varName] = {
+                  ...nextVStock[varName],
+                  qty: Math.max(0, (nextVStock[varName].qty || 0) + vDelta)
+                };
+              }
+            }
+            const nextQty = usedVariantRollback
+              ? sumVariantStockQty(nextVStock)
+              : Math.max(0, cur.qty + rec.total);
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ? WHERE id = ?`,
-              args: [nextQty, prodId]
+              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
+              args: [nextQty, JSON.stringify(nextVStock), prodId]
             });
           }
         }
@@ -605,14 +684,22 @@ export default async function handler(req, res) {
           return res.status(400).json({ ok: false, error: 'Некорректный ID товара' });
         }
         const costPrice = Math.max(0, Math.round(Number(payload?.costPrice) || 0));
-        const stockQty = Math.max(0, Math.round(Number(payload?.stockQty) || 0));
-        if (!Number.isFinite(costPrice) || costPrice > 100000000 || !Number.isFinite(stockQty) || stockQty > 1000000) {
+        const rawStockQty = Math.max(0, Math.round(Number(payload?.stockQty) || 0));
+        const variantStock = sanitizeVariantStockMap(payload?.variantStock);
+        const stockQty = sumVariantStockQty(variantStock, rawStockQty);
+
+        if (
+          !Number.isFinite(costPrice) ||
+          costPrice > 100000000 ||
+          !Number.isFinite(stockQty) ||
+          stockQty > 1000000
+        ) {
           return res.status(400).json({ ok: false, error: 'Некорректная цена или остаток' });
         }
 
         await db.execute({
-          sql: `UPDATE products SET cost_price = ?, stock_qty = ? WHERE id = ?`,
-          args: [costPrice, stockQty, productId]
+          sql: `UPDATE products SET cost_price = ?, stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
+          args: [costPrice, stockQty, JSON.stringify(variantStock), productId]
         });
 
         const [entriesRes, productsRes] = await Promise.all([
@@ -625,6 +712,77 @@ export default async function handler(req, res) {
 
         return res.status(200).json({
           ok: true,
+          products,
+          summary
+        });
+      }
+
+      case 'sync_from_tg': {
+        const existingRes = await db.execute(`SELECT * FROM products LIMIT 1000`);
+        const existingProducts = existingRes.rows.map((row) =>
+          mapProductRow(row, { includeInternal: true })
+        );
+        const { imported, updated, skippedCount } =
+          await fetchChannelProductsToImport(existingProducts);
+
+        const toWrite = [...imported, ...updated];
+        let availableFlavorCount = 0;
+
+        for (const p of toWrite) {
+          const prevMap = sanitizeVariantStockMap(p.variantStock);
+          const unavailSet = new Set(Array.isArray(p.unavailableVariants) ? p.unavailableVariants : []);
+          const nextMap = {};
+
+          for (const v of Array.isArray(p.variants) ? p.variants : []) {
+            const prev = prevMap[v] || { qty: 0, cost: 0 };
+            if (unavailSet.has(v)) {
+              nextMap[v] = { qty: 0, cost: prev.cost || 0 };
+            } else {
+              availableFlavorCount += 1;
+              nextMap[v] = {
+                qty: prev.qty > 0 ? prev.qty : 1,
+                cost: prev.cost || 0
+              };
+            }
+          }
+          p.variantStock = nextMap;
+          p.stockQty = sumVariantStockQty(nextMap, p.stockQty);
+        }
+
+        const CHUNK_SIZE = 10;
+        for (let i = 0; i < toWrite.length; i += CHUNK_SIZE) {
+          const chunk = toWrite.slice(i, i + CHUNK_SIZE);
+          const stmts = chunk.map((p) => buildProductStatement(p, { ignoreConflict: false }));
+          if (stmts.length > 0) {
+            await db.batch(stmts, 'write');
+          }
+        }
+
+        const [entriesRes, productsRes] = await Promise.all([
+          db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
+          db.execute(ACCOUNTING_PRODUCT_SELECT),
+          recordAuditLog(db, {
+            actor,
+            action: 'accounting_sync_tg',
+            details: {
+              importedCount: imported.length,
+              updatedCount: updated.length,
+              skippedCount,
+              availableFlavorCount
+            }
+          })
+        ]);
+
+        const entries = entriesRes.rows.map(mapAccountingRow);
+        const products = productsRes.rows.map(mapAccountingProductRow);
+        const summary = computeAccountingSummary(entries, products);
+
+        return res.status(200).json({
+          ok: true,
+          importedCount: imported.length,
+          updatedCount: updated.length,
+          skippedCount,
+          availableFlavorCount,
           products,
           summary
         });
