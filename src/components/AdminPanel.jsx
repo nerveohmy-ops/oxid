@@ -30,6 +30,8 @@ const EMPTY_PRODUCT_FORM = {
   badge: '',
   price: '',
   oldPrice: '',
+  costPrice: '',
+  stockQty: '',
   variants: ['20 мг'],
   customVariantsInput: '',
   unavailableVariants: [],
@@ -64,9 +66,16 @@ export default function AdminPanel({
   localSyncNotice = '',
   onDismissLocalSyncNotice,
   onSyncLocalToTurso,
-  onOpenProduct
+  onOpenProduct,
+  requestedSection = ''
 }) {
   const [section, setSection] = useState('products');
+
+  useEffect(() => {
+    if (requestedSection === 'products' || requestedSection === 'info' || requestedSection === 'settings') {
+      setSection(requestedSection);
+    }
+  }, [requestedSection]);
   const [adminSearch, setAdminSearch] = useState('');
 
   const [editingProduct, setEditingProduct] = useState(null);
@@ -90,6 +99,9 @@ export default function AdminPanel({
   const [meetupNoteInput, setMeetupNoteInput] = useState(
     settings.meetupNote || 'Только личная встреча · оплата при получении или через менеджера @shaamaannn'
   );
+  const [accountingChatIdInput, setAccountingChatIdInput] = useState(
+    settings.accountingChatId || ''
+  );
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [settingsError, setSettingsError] = useState('');
   const [backupNotice, setBackupNotice] = useState('');
@@ -100,7 +112,8 @@ export default function AdminPanel({
       settings.meetupNote ||
         'Только личная встреча · оплата при получении или через менеджера @shaamaannn'
     );
-  }, [settings.managerUsername, settings.meetupNote]);
+    setAccountingChatIdInput(settings.accountingChatId || '');
+  }, [settings.managerUsername, settings.meetupNote, settings.accountingChatId]);
 
   // Telegram BackButton + Escape for product editor modal
   useEffect(() => {
@@ -140,6 +153,8 @@ export default function AdminPanel({
       badge: p.badge === 'hit' || p.badge === 'new' ? p.badge : '',
       price: String(p.price ?? ''),
       oldPrice: p.oldPrice ? String(p.oldPrice) : '',
+      costPrice: p.costPrice ? String(p.costPrice) : '',
+      stockQty: p.stockQty !== undefined && p.stockQty !== null && p.stockQty !== 0 ? String(p.stockQty) : '',
       variants: selectedDefaults,
       customVariantsInput: customVars.join(', '),
       unavailableVariants: Array.isArray(p.unavailableVariants) ? p.unavailableVariants : [],
@@ -312,6 +327,18 @@ export default function AdminPanel({
       return;
     }
 
+    const costPrice = editingProduct.costPrice === '' ? 0 : Number(editingProduct.costPrice);
+    if (!Number.isFinite(costPrice) || costPrice < 0) {
+      setProductError('Укажите корректную закупочную цену.');
+      return;
+    }
+
+    const stockQty = editingProduct.stockQty === '' ? 0 : Number(editingProduct.stockQty);
+    if (!Number.isFinite(stockQty) || stockQty < 0) {
+      setProductError('Укажите корректный остаток на складе.');
+      return;
+    }
+
     const finalVariants = combinedEditorVariants.length > 0 ? combinedEditorVariants : ['Стандарт'];
     const validVariantSet = new Set(finalVariants);
     const finalUnavailable = (editingProduct.unavailableVariants || []).filter((v) =>
@@ -332,6 +359,8 @@ export default function AdminPanel({
       badge: editingProduct.badge === 'hit' || editingProduct.badge === 'new' ? editingProduct.badge : '',
       price: Math.round(normalizedPrice),
       oldPrice: oldPrice && oldPrice > normalizedPrice ? Math.round(oldPrice) : null,
+      costPrice: Math.round(costPrice),
+      stockQty: Math.round(stockQty),
       variants: finalVariants,
       unavailableVariants: finalUnavailable,
       images: editingProduct.images,
@@ -400,9 +429,16 @@ export default function AdminPanel({
       return;
     }
 
+    const cleanChatId = accountingChatIdInput.trim();
+    if (cleanChatId && !/^-?\d{5,20}$/.test(cleanChatId)) {
+      setSettingsError('Некорректный ID группы учёта (пример: -1001234567890).');
+      return;
+    }
+
     const res = await onSaveSettings({
       managerUsername: cleanManager,
-      meetupNote: meetupNoteInput.trim()
+      meetupNote: meetupNoteInput.trim(),
+      accountingChatId: cleanChatId
     });
 
     if (res?.ok !== false) {
@@ -664,11 +700,16 @@ export default function AdminPanel({
                           )}
                         </div>
                         <h4 className="text-xs font-semibold text-white truncate mt-0.5">{p.name}</h4>
-                        <div className="flex items-center gap-2 mt-1.5">
+                        <div className="flex flex-wrap items-center gap-2 mt-1.5">
                           <span className="text-xs tabular-nums font-bold text-white">{formatPrice(p.price)}</span>
                           {p.oldPrice && (
                             <span className="text-[10px] tabular-nums text-[#5b6475] line-through">
                               {formatPrice(p.oldPrice)}
+                            </span>
+                          )}
+                          {(Number(p.costPrice) > 0 || Number(p.stockQty) > 0) && (
+                            <span className="text-[10px] tabular-nums text-[#8f98a8] px-1.5 py-0.5 rounded bg-[#06070a] border border-white/10">
+                              Закуп {Number(p.costPrice) || 0} ₽ · Склад {Number(p.stockQty) || 0} шт.
                             </span>
                           )}
                         </div>
@@ -973,6 +1014,23 @@ export default function AdminPanel({
               />
             </div>
 
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-[#8f98a8] block">
+                ID Telegram-группы для уведомлений учёта (необязательно)
+              </label>
+              <input
+                type="text"
+                value={accountingChatIdInput}
+                onChange={(e) => setAccountingChatIdInput(e.target.value)}
+                placeholder="-1001234567890"
+                className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs font-mono-num px-3.5 py-2.5 rounded-xl outline-none"
+              />
+              <p className="text-[10px] text-[#7e8696] leading-relaxed">
+                Создайте закрытую группу на троих, добавьте туда бота и напишите{' '}
+                <code className="text-[#cbd5e1]">/chatid</code> — бот пришлёт готовый ID.
+              </p>
+            </div>
+
             {settingsError && <p className="text-xs text-red-400">{settingsError}</p>}
 
             <div className="flex items-center gap-3">
@@ -1143,6 +1201,35 @@ export default function AdminPanel({
                       setEditingProduct((prev) => ({ ...prev, oldPrice: e.target.value }))
                     }
                     placeholder="700"
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Закуп (₽, только для админов)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingProduct.costPrice}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, costPrice: e.target.value }))
+                    }
+                    placeholder="0"
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Остаток на складе (шт.)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingProduct.stockQty}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, stockQty: e.target.value }))
+                    }
+                    placeholder="0"
                     className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
                   />
                 </div>

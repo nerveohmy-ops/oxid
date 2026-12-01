@@ -1,0 +1,531 @@
+// Authenticated Admin Accounting & Inventory Ledger endpoint: GET/POST /api/accounting
+import { authenticateRequest, getAdminInitDataMaxAgeSec, getBotToken, ROLES } from '../lib/auth.js';
+import { getClientIpHash, checkRateLimit } from '../lib/rateLimit.js';
+import {
+  ALLOWED_ACCOUNTING_TYPES,
+  ALLOWED_PAYMENT_METHODS,
+  isTursoConfigured,
+  getTursoDb,
+  formatTursoError,
+  mapProductRow,
+  mapAccountingRow,
+  buildAccountingStatement,
+  readSettings,
+  resolveAccountingChatId,
+  recordAuditLog
+} from '../lib/turso.js';
+
+const TYPE_LABELS = {
+  sale: 'Продажа',
+  purchase: 'Закуп',
+  expense: 'Расход',
+  adjustment: 'Касса'
+};
+
+const PAYMENT_LABELS = {
+  cash: 'Наличные',
+  transfer: 'Перевод',
+  other: 'Другое'
+};
+
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function formatRub(val) {
+  const n = Math.round(Number(val) || 0);
+  const abs = Math.abs(n).toLocaleString('ru-RU');
+  return n < 0 ? `-${abs} ₽` : `${abs} ₽`;
+}
+
+function formatActorLabel(user) {
+  const uname = String(user?.username || '').trim().replace(/^@+/, '');
+  if (uname) return `@${uname}`;
+  const first = String(user?.first_name || '').trim();
+  const last = String(user?.last_name || '').trim();
+  const full = [first, last].filter(Boolean).join(' ').trim();
+  if (full) return full;
+  if (user?.id) return `ID ${user.id}`;
+  return 'Админ';
+}
+
+export function computeAccountingSummary(entries, products = []) {
+  let revenue = 0;
+  let purchases = 0;
+  let expenses = 0;
+  let adjustments = 0;
+  let cogs = 0;
+  const cashByMethod = { cash: 0, transfer: 0, other: 0 };
+  const holderBalances = {};
+
+  for (const e of entries) {
+    const amount = Math.round(Number(e.amount) || 0);
+    const qty = Math.max(1, Math.round(Number(e.quantity) || 1));
+    const unitCost = Math.max(0, Math.round(Number(e.unitCost) || 0));
+    const method = ALLOWED_PAYMENT_METHODS.includes(e.paymentMethod) ? e.paymentMethod : 'cash';
+    const holderKey = String(e.holder || '').trim() || 'Общая касса';
+
+    let cashDelta = 0;
+    if (e.entryType === 'sale') {
+      revenue += amount;
+      cogs += unitCost * qty;
+      cashDelta = amount;
+    } else if (e.entryType === 'purchase') {
+      purchases += amount;
+      cashDelta = -amount;
+    } else if (e.entryType === 'expense') {
+      expenses += amount;
+      cashDelta = -amount;
+    } else if (e.entryType === 'adjustment') {
+      adjustments += amount;
+      cashDelta = amount;
+    }
+
+    cashByMethod[method] = (cashByMethod[method] || 0) + cashDelta;
+    holderBalances[holderKey] = (holderBalances[holderKey] || 0) + cashDelta;
+  }
+
+  let stockValue = 0;
+  let stockUnits = 0;
+  for (const p of products) {
+    const qty = Math.max(0, Math.round(Number(p.stockQty) || 0));
+    const cost = Math.max(0, Math.round(Number(p.costPrice) || 0));
+    stockUnits += qty;
+    stockValue += qty * cost;
+  }
+
+  const cashBalance = revenue - purchases - expenses + adjustments;
+  const grossProfit = revenue - cogs;
+  const netProfit = grossProfit - expenses;
+  const netWorth = cashBalance + stockValue;
+
+  return {
+    revenue,
+    purchases,
+    expenses,
+    adjustments,
+    cogs,
+    cashBalance,
+    grossProfit,
+    netProfit,
+    stockValue,
+    stockUnits,
+    netWorth,
+    cashByMethod,
+    holderBalances
+  };
+}
+
+async function notifyAccountingGroup(chatId, text) {
+  const token = getBotToken();
+  if (!token || !chatId) return { notified: false, reason: 'not_configured' };
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true
+      }),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      return { notified: false, reason: `tg_http_${res.status}`, detail: errBody.slice(0, 200) };
+    }
+    return { notified: true };
+  } catch (err) {
+    return { notified: false, reason: err?.message || 'network_error' };
+  }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (!isTursoConfigured()) {
+    return res.status(503).json({ ok: false, configured: false, error: 'Turso DB is not configured' });
+  }
+
+  const ipHash = getClientIpHash(req);
+  const ipRl = checkRateLimit(`accounting:ip:${ipHash}`, { windowMs: 60000, max: 90 });
+  if (!ipRl.allowed) {
+    res.setHeader('Retry-After', String(Math.ceil(ipRl.retryAfterMs / 1000)));
+    return res.status(429).json({ ok: false, error: 'Слишком много запросов. Попробуйте позже.' });
+  }
+
+  const auth = authenticateRequest(req, { maxAgeSec: getAdminInitDataMaxAgeSec() });
+  if (!auth.ok) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Сессия Telegram устарела или недействительна — переоткройте мини-апп заново'
+    });
+  }
+
+  if (auth.role !== ROLES.ADMIN) {
+    return res.status(403).json({ ok: false, error: 'Доступ только для администраторов' });
+  }
+
+  const actor = {
+    id: Number(auth.user?.id) || 0,
+    username: String(auth.user?.username || ''),
+    role: auth.role
+  };
+  const actorLabel = formatActorLabel(auth.user);
+
+  try {
+    const db = await getTursoDb();
+
+    if (req.method === 'GET') {
+      const [entriesRes, productsRes, settings] = await Promise.all([
+        db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
+        db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+        readSettings(db)
+      ]);
+
+      const entries = entriesRes.rows.map(mapAccountingRow);
+      const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+      const summary = computeAccountingSummary(entries, products);
+      const chatId = resolveAccountingChatId(settings);
+
+      const knownHolders = Array.from(
+        new Set(
+          [
+            actorLabel,
+            ...entries.map((e) => String(e.holder || '').trim()).filter(Boolean)
+          ].filter(Boolean)
+        )
+      );
+
+      return res.status(200).json({
+        ok: true,
+        entries,
+        products,
+        summary,
+        knownHolders,
+        currentActorLabel: actorLabel,
+        accountingChatId: settings.accountingChatId || '',
+        notificationConfigured: Boolean(chatId && getBotToken())
+      });
+    }
+
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const { action, payload } = body;
+
+    if (typeof action !== 'string') {
+      return res.status(400).json({ ok: false, error: 'Missing action' });
+    }
+
+    switch (action) {
+      case 'add_entry': {
+        if (!isPlainObject(payload)) {
+          return res.status(400).json({ ok: false, error: 'Invalid entry payload' });
+        }
+
+        const entryType = typeof payload.entryType === 'string' ? payload.entryType.trim() : '';
+        if (!ALLOWED_ACCOUNTING_TYPES.includes(entryType)) {
+          return res.status(400).json({ ok: false, error: 'Invalid entryType' });
+        }
+
+        const paymentMethod = ALLOWED_PAYMENT_METHODS.includes(payload.paymentMethod)
+          ? payload.paymentMethod
+          : 'cash';
+
+        let quantity = 1;
+        if (entryType === 'sale' || entryType === 'purchase') {
+          const parsedQty = Number(payload.quantity ?? 1);
+          if (!Number.isFinite(parsedQty) || parsedQty < 1 || parsedQty > 100000) {
+            return res.status(400).json({ ok: false, error: 'Количество должно быть от 1 до 100 000' });
+          }
+          quantity = Math.round(parsedQty);
+        }
+
+        const productId =
+          typeof payload.productId === 'string' ? payload.productId.trim().slice(0, 120) : '';
+        const variant =
+          typeof payload.variant === 'string' ? payload.variant.trim().slice(0, 60) : '';
+        const note = typeof payload.note === 'string' ? payload.note.trim().slice(0, 500) : '';
+        const holder =
+          typeof payload.holder === 'string' && payload.holder.trim()
+            ? payload.holder.trim().slice(0, 80)
+            : actorLabel;
+
+        let linkedProduct = null;
+        if (productId) {
+          const prodRes = await db.execute({
+            sql: `SELECT * FROM products WHERE id = ? LIMIT 1`,
+            args: [productId]
+          });
+          if (prodRes.rows[0]) {
+            linkedProduct = mapProductRow(prodRes.rows[0], { includeInternal: true });
+          }
+        }
+
+        const productName = linkedProduct
+          ? `${linkedProduct.brand ? `${linkedProduct.brand} · ` : ''}${linkedProduct.name}`.slice(0, 180)
+          : String(payload.productName || '').trim().slice(0, 180);
+
+        let unitPrice = 0;
+        let unitCost = 0;
+        if (payload.unitPrice !== undefined && payload.unitPrice !== null && payload.unitPrice !== '') {
+          const pVal = Number(payload.unitPrice);
+          if (!Number.isFinite(pVal) || pVal < 0 || pVal > 100000000) {
+            return res.status(400).json({ ok: false, error: 'Некорректная цена продажи' });
+          }
+          unitPrice = Math.round(pVal);
+        }
+        if (payload.unitCost !== undefined && payload.unitCost !== null && payload.unitCost !== '') {
+          const cVal = Number(payload.unitCost);
+          if (!Number.isFinite(cVal) || cVal < 0 || cVal > 100000000) {
+            return res.status(400).json({ ok: false, error: 'Некорректная закупочная цена' });
+          }
+          unitCost = Math.round(cVal);
+        }
+
+        let amount = Number(payload.amount);
+        if (!Number.isFinite(amount) || amount === 0) {
+          if (entryType === 'sale' && unitPrice > 0) {
+            amount = unitPrice * quantity;
+          } else if (entryType === 'purchase' && unitCost > 0) {
+            amount = unitCost * quantity;
+          }
+        }
+
+        if (entryType === 'adjustment') {
+          if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100000000) {
+            return res.status(400).json({ ok: false, error: 'Сумма корректировки не должна быть 0' });
+          }
+          amount = Math.round(amount);
+        } else {
+          if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+            return res.status(400).json({ ok: false, error: 'Укажите корректную сумму (> 0)' });
+          }
+          amount = Math.round(amount);
+        }
+
+        if (entryType === 'sale') {
+          if (unitPrice <= 0) unitPrice = Math.round(amount / quantity);
+          if (unitCost <= 0 && linkedProduct) {
+            unitCost = Math.max(0, Math.round(Number(linkedProduct.costPrice) || 0));
+          }
+        } else if (entryType === 'purchase') {
+          if (unitCost <= 0) unitCost = Math.round(amount / quantity);
+        }
+
+        const entry = {
+          id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          entryType,
+          amount,
+          quantity,
+          unitPrice,
+          unitCost,
+          productId: linkedProduct ? linkedProduct.id : '',
+          productName,
+          variant,
+          paymentMethod,
+          holder,
+          note,
+          actorId: actor.id,
+          actorUsername: actorLabel,
+          createdAt: new Date().toISOString()
+        };
+
+        const stmts = [buildAccountingStatement(entry)];
+        let nextStockQty = linkedProduct ? linkedProduct.stockQty : null;
+
+        if (linkedProduct) {
+          if (entryType === 'sale') {
+            nextStockQty = Math.max(0, (linkedProduct.stockQty || 0) - quantity);
+            stmts.push({
+              sql: `UPDATE products SET stock_qty = ? WHERE id = ?`,
+              args: [nextStockQty, linkedProduct.id]
+            });
+          } else if (entryType === 'purchase') {
+            nextStockQty = Math.max(0, (linkedProduct.stockQty || 0) + quantity);
+            const nextCost = unitCost > 0 ? unitCost : linkedProduct.costPrice || 0;
+            stmts.push({
+              sql: `UPDATE products SET stock_qty = ?, cost_price = ? WHERE id = ?`,
+              args: [nextStockQty, nextCost, linkedProduct.id]
+            });
+          }
+        }
+
+        await db.batch(stmts, 'write');
+
+        const [entriesRes, productsRes, settings] = await Promise.all([
+          db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
+          db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+          readSettings(db)
+        ]);
+
+        const entries = entriesRes.rows.map(mapAccountingRow);
+        const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+        const summary = computeAccountingSummary(entries, products);
+
+        await recordAuditLog(db, {
+          actor,
+          action: 'accounting_add',
+          targetId: entry.id,
+          details: {
+            entryType,
+            amount,
+            quantity,
+            productId: entry.productId,
+            paymentMethod,
+            holder
+          }
+        });
+
+        const chatId = resolveAccountingChatId(settings);
+        let notifyResult = { notified: false };
+        if (chatId) {
+          const icon =
+            entryType === 'sale'
+              ? '🟢'
+              : entryType === 'purchase'
+                ? '📦'
+                : entryType === 'expense'
+                  ? '🔴'
+                  : amount > 0
+                    ? '➕'
+                    : '➖';
+          const signedAmount =
+            entryType === 'sale' || (entryType === 'adjustment' && amount > 0)
+              ? `+${formatRub(Math.abs(amount))}`
+              : `-${formatRub(Math.abs(amount))}`;
+          const lines = [
+            `${icon} <b>${escapeHtml(TYPE_LABELS[entryType])}: ${escapeHtml(signedAmount)}</b>`
+          ];
+          if (entry.productName) {
+            const varPart = entry.variant ? ` (${escapeHtml(entry.variant)})` : '';
+            lines.push(`• Товар: <b>${escapeHtml(entry.productName)}</b>${varPart} × ${entry.quantity} шт.`);
+            if (nextStockQty !== null) {
+              lines.push(`• Остаток на складе: <b>${nextStockQty} шт.</b>`);
+            }
+          }
+          if (entryType === 'sale' && entry.unitCost > 0) {
+            const dealProfit = entry.amount - entry.unitCost * entry.quantity;
+            lines.push(`• Маржа со сделки: <b>${escapeHtml(formatRub(dealProfit))}</b>`);
+          }
+          lines.push(
+            `• Способ: ${escapeHtml(PAYMENT_LABELS[paymentMethod])} · Кто: <b>${escapeHtml(holder)}</b>`
+          );
+          if (note) {
+            lines.push(`• Комментарий: <i>${escapeHtml(note)}</i>`);
+          }
+          lines.push('');
+          lines.push(
+            `💰 Касса: <b>${escapeHtml(formatRub(summary.cashBalance))}</b> | 📈 Прибыль: <b>${escapeHtml(formatRub(summary.netProfit))}</b> | 📦 Склад: <b>${escapeHtml(formatRub(summary.stockValue))}</b>`
+          );
+
+          notifyResult = await notifyAccountingGroup(chatId, lines.join('\n'));
+        }
+
+        return res.status(200).json({
+          ok: true,
+          entry,
+          entries,
+          products,
+          summary,
+          notified: notifyResult.notified
+        });
+      }
+
+      case 'delete_entry': {
+        const entryId = typeof payload?.entryId === 'string' ? payload.entryId.trim() : '';
+        if (!entryId || entryId.length > 120) {
+          return res.status(400).json({ ok: false, error: 'Некорректный ID записи' });
+        }
+
+        const existingRes = await db.execute({
+          sql: `SELECT * FROM accounting_entries WHERE id = ? LIMIT 1`,
+          args: [entryId]
+        });
+        if (!existingRes.rows[0]) {
+          return res.status(404).json({ ok: false, error: 'Запись не найдена' });
+        }
+        const target = mapAccountingRow(existingRes.rows[0]);
+
+        const stmts = [
+          {
+            sql: `DELETE FROM accounting_entries WHERE id = ?`,
+            args: [entryId]
+          }
+        ];
+
+        if (target.productId && (target.entryType === 'sale' || target.entryType === 'purchase')) {
+          const prodRes = await db.execute({
+            sql: `SELECT stock_qty FROM products WHERE id = ? LIMIT 1`,
+            args: [target.productId]
+          });
+          if (prodRes.rows[0]) {
+            const curQty = Math.max(0, Math.round(Number(prodRes.rows[0].stock_qty) || 0));
+            const revertedQty =
+              target.entryType === 'sale'
+                ? curQty + target.quantity
+                : Math.max(0, curQty - target.quantity);
+            stmts.push({
+              sql: `UPDATE products SET stock_qty = ? WHERE id = ?`,
+              args: [revertedQty, target.productId]
+            });
+          }
+        }
+
+        await db.batch(stmts, 'write');
+
+        const [entriesRes, productsRes, settings] = await Promise.all([
+          db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
+          db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+          readSettings(db)
+        ]);
+
+        const entries = entriesRes.rows.map(mapAccountingRow);
+        const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+        const summary = computeAccountingSummary(entries, products);
+
+        await recordAuditLog(db, {
+          actor,
+          action: 'accounting_delete',
+          targetId: entryId,
+          details: { entryType: target.entryType, amount: target.amount }
+        });
+
+        const chatId = resolveAccountingChatId(settings);
+        if (chatId) {
+          const msg =
+            `🗑 <b>Удалена запись учёта (${escapeHtml(TYPE_LABELS[target.entryType] || target.entryType)} ${escapeHtml(formatRub(target.amount))})</b>\n` +
+            `• Удалил: <b>${escapeHtml(actorLabel)}</b>` +
+            (target.productName ? `\n• Товар (остаток откачен): ${escapeHtml(target.productName)}` : '') +
+            `\n💰 Касса: <b>${escapeHtml(formatRub(summary.cashBalance))}</b> | 📈 Прибыль: <b>${escapeHtml(formatRub(summary.netProfit))}</b>`;
+          await notifyAccountingGroup(chatId, msg);
+        }
+
+        return res.status(200).json({
+          ok: true,
+          entries,
+          products,
+          summary
+        });
+      }
+
+      default:
+        return res.status(400).json({ ok: false, error: `Unknown accounting action: ${action}` });
+    }
+  } catch (err) {
+    console.error('OXID Accounting API error:', err);
+    return res.status(500).json({ ok: false, error: formatTursoError(err) });
+  }
+}

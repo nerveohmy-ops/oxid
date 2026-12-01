@@ -10,7 +10,8 @@ const STORAGE_KEYS = {
 
 export const DEFAULT_SETTINGS = {
   managerUsername: 'shaamaannn',
-  meetupNote: 'Только личная встреча · оплата при получении или через менеджера @shaamaannn'
+  meetupNote: 'Только личная встреча · оплата при получении или через менеджера @shaamaannn',
+  accountingChatId: ''
 };
 
 export const loadJson = (key, fallback) => {

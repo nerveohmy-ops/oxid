@@ -11,6 +11,7 @@ import {
   mapProductRow,
   buildProductStatement,
   buildInfoStatement,
+  readSettings,
   recordAuditLog
 } from '../lib/turso.js';
 import { fetchChannelProductsToImport } from '../lib/channelImport.js';
@@ -141,6 +142,24 @@ function validateProductPayload(p) {
     images = sanitizeImagesArray(p.images, 10);
   }
 
+  let costPrice = 0;
+  if (p.costPrice !== undefined && p.costPrice !== null && p.costPrice !== '') {
+    const parsedCost = Number(p.costPrice);
+    if (!Number.isFinite(parsedCost) || parsedCost < 0 || parsedCost > 100000000) {
+      return { error: 'Invalid costPrice' };
+    }
+    costPrice = Math.round(parsedCost);
+  }
+
+  let stockQty = 0;
+  if (p.stockQty !== undefined && p.stockQty !== null && p.stockQty !== '') {
+    const parsedStock = Number(p.stockQty);
+    if (!Number.isFinite(parsedStock) || parsedStock < 0 || parsedStock > 1000000) {
+      return { error: 'Invalid stockQty' };
+    }
+    stockQty = Math.round(parsedStock);
+  }
+
   const createdAt =
     typeof p.createdAt === 'string' && Number.isFinite(Date.parse(p.createdAt))
       ? new Date(p.createdAt).toISOString()
@@ -161,6 +180,8 @@ function validateProductPayload(p) {
       images,
       description: descCheck.value,
       details,
+      costPrice,
+      stockQty,
       createdAt
     }
   };
@@ -216,10 +237,20 @@ function validateSettingsPayload(raw) {
       : { value: DEFAULT_SETTINGS.meetupNote };
   if (noteCheck.error) return noteCheck;
 
+  let accountingChatId = '';
+  if (raw.accountingChatId !== undefined && raw.accountingChatId !== null && raw.accountingChatId !== '') {
+    const rawChat = String(raw.accountingChatId).trim();
+    if (!/^-?\d{5,20}$/.test(rawChat)) {
+      return { error: 'Invalid accountingChatId (expected Telegram chat ID, e.g. -1001234567890)' };
+    }
+    accountingChatId = rawChat;
+  }
+
   return {
     value: {
       managerUsername,
-      meetupNote: noteCheck.value || DEFAULT_SETTINGS.meetupNote
+      meetupNote: noteCheck.value || DEFAULT_SETTINGS.meetupNote,
+      accountingChatId
     }
   };
 }
@@ -382,7 +413,15 @@ export default async function handler(req, res) {
       }
 
       case 'save_settings': {
-        const check = validateSettingsPayload(payload);
+        const existingSettings = await readSettings(db);
+        const mergedPayload = {
+          ...payload,
+          accountingChatId:
+            payload?.accountingChatId !== undefined
+              ? payload.accountingChatId
+              : existingSettings.accountingChatId
+        };
+        const check = validateSettingsPayload(mergedPayload);
         if (check.error) {
           return res.status(400).json({ ok: false, error: check.error });
         }
@@ -395,7 +434,10 @@ export default async function handler(req, res) {
           actor,
           action: 'save_settings',
           targetId: 'main',
-          details: { managerUsername: check.value.managerUsername }
+          details: {
+            managerUsername: check.value.managerUsername,
+            hasAccountingChatId: Boolean(check.value.accountingChatId)
+          }
         });
         return res.status(200).json({ ok: true, settings: check.value });
       }
@@ -478,7 +520,7 @@ export default async function handler(req, res) {
 
       case 'import_channel': {
         const existingRes = await db.execute(`SELECT * FROM products LIMIT 1000`);
-        const existingProducts = existingRes.rows.map(mapProductRow);
+        const existingProducts = existingRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
         const { imported, updated, skippedCount } = await fetchChannelProductsToImport(existingProducts);
 
         const toWrite = [...imported, ...updated];
@@ -504,7 +546,7 @@ export default async function handler(req, res) {
           importedCount: imported.length,
           updatedCount: updated.length,
           skippedCount,
-          products: freshRes.rows.map(mapProductRow)
+          products: freshRes.rows.map((row) => mapProductRow(row, { includeInternal: true }))
         });
       }
 

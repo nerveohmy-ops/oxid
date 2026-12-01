@@ -65,3 +65,36 @@ export async function sendAdminAction(action, payload) {
   }
   return data;
 }
+
+export async function fetchAccountingData() {
+  const initData = getTg()?.initData || '';
+  const res = await fetch('/api/accounting', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      'x-telegram-init-data': initData
+    }
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Ошибка сервера (${res.status})`);
+  }
+  return data;
+}
+
+export async function sendAccountingAction(action, payload) {
+  const initData = getTg()?.initData || '';
+  const res = await fetch('/api/accounting', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-telegram-init-data': initData
+    },
+    body: JSON.stringify({ action, payload, initData })
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Ошибка сервера (${res.status})`);
+  }
+  return data;
+}

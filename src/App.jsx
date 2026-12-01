@@ -24,6 +24,7 @@ import CartDrawer from './components/CartDrawer';
 import FavoritesView from './components/FavoritesView';
 import ProfileView from './components/ProfileView';
 import AdminPanel from './components/AdminPanel';
+import AccountingView from './components/AccountingView';
 import BottomNav from './components/BottomNav';
 import Footer from './components/Footer';
 import AgeGateModal from './components/AgeGateModal';
@@ -42,6 +43,8 @@ const sameProductSnapshot = (a, b) => {
     (a.badge || '') === (b.badge || '') &&
     Number(a.price) === Number(b.price) &&
     (a.oldPrice ?? null) === (b.oldPrice ?? null) &&
+    Number(a.costPrice || 0) === Number(b.costPrice || 0) &&
+    Number(a.stockQty || 0) === Number(b.stockQty || 0) &&
     (a.description || '') === (b.description || '') &&
     JSON.stringify(a.variants || []) === JSON.stringify(b.variants || []) &&
     JSON.stringify(a.unavailableVariants || []) === JSON.stringify(b.unavailableVariants || []) &&
@@ -84,6 +87,7 @@ export default function App() {
 
   const [devRoleOverride, setDevRoleOverride] = useState(null);
   const [serverRole, setServerRole] = useState(null);
+  const [adminRequestedSection, setAdminRequestedSection] = useState('');
   const tgUser = getTelegramUser(devRoleOverride);
   const role = resolveUserRole(tgUser, devRoleOverride, serverRole);
   const isAdmin = canManageCatalog(role);
@@ -884,6 +888,24 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'accounting' && isAdmin && (
+          <div key="accounting" className="anim-tab-in">
+            <AccountingView
+              products={products}
+              dbConfigured={dbConfigured}
+              onProductsUpdated={(nextProducts) => {
+                setProducts(nextProducts);
+                store.saveProducts(nextProducts);
+              }}
+              onGoToAdminSettings={() => {
+                setAdminRequestedSection('settings');
+                setActiveTab('admin');
+                window.scrollTo(0, 0);
+              }}
+            />
+          </div>
+        )}
+
         {activeTab === 'admin' && isAdmin && (
           <div key="admin" className="anim-tab-in">
             <AdminPanel
@@ -907,6 +929,7 @@ export default function App() {
             onDismissLocalSyncNotice={() => setLocalSyncNotice('')}
             onSyncLocalToTurso={handleSyncLocalToTurso}
             onOpenProduct={setSelectedProduct}
+            requestedSection={adminRequestedSection}
             />
           </div>
         )}
@@ -937,7 +960,8 @@ export default function App() {
             setCartOpen(true);
             return;
           }
-          if (tab === 'admin' || tab === 'profile') {
+          if (tab === 'admin' || tab === 'profile' || tab === 'accounting') {
+            if (tab === 'admin') setAdminRequestedSection('');
             syncCatalogFromServer(true);
           }
           setActiveTab(tab);

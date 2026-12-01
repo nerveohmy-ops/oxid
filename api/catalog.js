@@ -17,8 +17,9 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
   const auth = authenticateRequest(req);
+  const isAdminViewer = Boolean(auth.ok && auth.role === ROLES.ADMIN);
   const viewerId = auth.ok ? Number(auth.user.id) : 0;
-  const role = auth.ok ? auth.role : ROLES.USER;
+  const role = isAdminViewer ? ROLES.ADMIN : ROLES.USER;
 
   if (!isTursoConfigured()) {
     return res.status(200).json({ ok: true, configured: false, viewerId, role });
@@ -33,14 +34,21 @@ export default async function handler(req, res) {
       readSettings(db)
     ]);
 
+    const safeSettings = isAdminViewer
+      ? settings
+      : {
+          managerUsername: settings.managerUsername,
+          meetupNote: settings.meetupNote
+        };
+
     return res.status(200).json({
       ok: true,
       configured: true,
       viewerId,
       role,
-      products: productsRes.rows.map(mapProductRow),
+      products: productsRes.rows.map((row) => mapProductRow(row, { includeInternal: isAdminViewer })),
       infoItems: infoRes.rows.map(mapInfoRow),
-      settings
+      settings: safeSettings
     });
   } catch (err) {
     console.error('OXID Catalog GET error:', err);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutGrid, Heart, ShoppingBag, User, Shield } from 'lucide-react';
+import { LayoutGrid, Heart, ShoppingBag, User, Shield, Wallet } from 'lucide-react';
 import { haptic } from '../utils/telegram';
 import { ROLES } from '../utils/roles';
 
@@ -17,7 +17,12 @@ export default function BottomNav({
     { id: 'favorites', label: 'Избранное', shortLabel: 'Избр.', icon: Heart, hasBadge: favoritesCount > 0 },
     { id: 'cart', label: 'Корзина', shortLabel: 'Корзина', icon: ShoppingBag, badgeText: cartCount > 0 ? `${cartCount}` : null },
     { id: 'profile', label: 'Профиль', shortLabel: 'Профиль', icon: User },
-    ...(isAdmin ? [{ id: 'admin', label: 'Админ', shortLabel: 'Админ', icon: Shield }] : [])
+    ...(isAdmin
+      ? [
+          { id: 'accounting', label: 'Учёт', shortLabel: 'Учёт', icon: Wallet },
+          { id: 'admin', label: 'Админ', shortLabel: 'Админ', icon: Shield }
+        ]
+      : [])
   ];
 
   return (

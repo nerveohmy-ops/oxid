@@ -71,7 +71,24 @@ export default async function handler(req, res) {
   }
 
   try {
-    if (msg.text && msg.text.startsWith('/start')) {
+    const cmdText = typeof msg.text === 'string' ? msg.text.trim() : '';
+
+    if (/^\/chatid(?:@\S+)?\b/i.test(cmdText)) {
+      const chatTitle = msg.chat?.title ? `\nГруппа: <b>${String(msg.chat.title).replace(/[<>&]/g, '')}</b>` : '';
+      const replyText =
+        `🆔 <b>ID этого чата:</b> <code>${chatId}</code>${chatTitle}\n\n` +
+        `Скопируйте это число (вместе с минусом, если он есть) и вставьте в мини-аппе OXID в разделе <b>Админ → Настройки → ID группы учёта</b> (или в переменную окружения <code>ACCOUNTING_CHAT_ID</code>).`;
+
+      await fetch(`${API_BASE}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: replyText,
+          parse_mode: 'HTML'
+        })
+      });
+    } else if (cmdText.startsWith('/start')) {
       const isAdmin = resolveRoleFromUser(msg.from) === ROLES.ADMIN;
       const roleLine = isAdmin
         ? '\n\n👑 У вас открыты права администратора — панель управления доступна внутри каталога.'
