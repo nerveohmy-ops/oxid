@@ -265,7 +265,7 @@ export default function App() {
     setSelectedProduct(null);
     setSearchOpen(false);
     setActiveTab('catalog');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   }, []);
 
   const handleNativeBack = useCallback(() => {
@@ -283,7 +283,7 @@ export default function App() {
     }
     if (activeTab !== 'catalog') {
       setActiveTab('catalog');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo(0, 0);
     }
   }, [cartOpen, selectedProduct, searchOpen, activeTab]);
 
@@ -654,7 +654,7 @@ export default function App() {
         onOpenFavorites={() => {
           setSearchOpen(false);
           setActiveTab('favorites');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo(0, 0);
         }}
         onToggleSearch={() => {
           if (activeTab !== 'catalog') {
@@ -709,7 +709,7 @@ export default function App() {
         )}
 
         {activeTab === 'catalog' && (
-          <>
+          <div key="catalog" className="anim-tab-in">
             <HeroBanner
               onOpenSearch={() => setSearchOpen(true)}
               totalProducts={products.length}
@@ -851,37 +851,42 @@ export default function App() {
                 </>
               )}
             </section>
-          </>
+          </div>
         )}
 
         {activeTab === 'favorites' && (
-          <FavoritesView
-            favoriteIds={favorites}
-            products={products}
-            onSelectProduct={setSelectedProduct}
-            onToggleFavorite={handleToggleFavorite}
-            onAddToCart={handleAddToCart}
-            onGoToCatalog={() => setActiveTab('catalog')}
-          />
+          <div key="favorites" className="anim-tab-in">
+            <FavoritesView
+              favoriteIds={favorites}
+              products={products}
+              onSelectProduct={setSelectedProduct}
+              onToggleFavorite={handleToggleFavorite}
+              onAddToCart={handleAddToCart}
+              onGoToCatalog={() => setActiveTab('catalog')}
+            />
+          </div>
         )}
 
         {activeTab === 'profile' && (
-          <ProfileView
-            role={role}
-            infoItems={infoItems}
-            settings={settings}
-            devRoleOverride={devRoleOverride}
-            onChangeDevRole={setDevRoleOverride}
-            onOpenAdminPanel={() => {
-              syncCatalogFromServer(true);
-              setActiveTab('admin');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
+          <div key="profile" className="anim-tab-in">
+            <ProfileView
+              role={role}
+              infoItems={infoItems}
+              settings={settings}
+              devRoleOverride={devRoleOverride}
+              onChangeDevRole={setDevRoleOverride}
+              onOpenAdminPanel={() => {
+                syncCatalogFromServer(true);
+                setActiveTab('admin');
+                window.scrollTo(0, 0);
+              }}
+            />
+          </div>
         )}
 
         {activeTab === 'admin' && isAdmin && (
-          <AdminPanel
+          <div key="admin" className="anim-tab-in">
+            <AdminPanel
             products={products}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}
@@ -902,7 +907,8 @@ export default function App() {
             onDismissLocalSyncNotice={() => setLocalSyncNotice('')}
             onSyncLocalToTurso={handleSyncLocalToTurso}
             onOpenProduct={setSelectedProduct}
-          />
+            />
+          </div>
         )}
       </main>
 
@@ -935,7 +941,7 @@ export default function App() {
             syncCatalogFromServer(true);
           }
           setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.scrollTo(0, 0);
         }}
         cartCount={cartCount}
         favoritesCount={favorites.length}
@@ -944,8 +950,8 @@ export default function App() {
 
       {/* Quick Cart Toast */}
       {cartToast && !cartOpen && (
-        <div className="fixed bottom-22 sm:bottom-24 left-3 right-3 z-40 max-w-md mx-auto pointer-events-auto">
-          <div className="px-3.5 py-2.5 rounded-xl bg-[#0e1118]/95 backdrop-blur-xl border border-white/20 shadow-2xl flex items-center justify-between gap-3 text-xs">
+        <div className="fixed bottom-22 sm:bottom-24 left-3 right-3 z-40 max-w-md mx-auto pointer-events-auto anim-toast-in">
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#0e1118]/95 border border-white/20 shadow-2xl flex items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-6 h-6 rounded-lg chrome-btn flex items-center justify-center shrink-0">
                 <Check className="w-3.5 h-3.5" />

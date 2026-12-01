@@ -22,7 +22,7 @@ export default function BottomNav({
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none safe-pb px-3 pb-2.5">
-      <nav className="pointer-events-auto max-w-md mx-auto rounded-2xl bg-[#0b0d13]/90 backdrop-blur-xl border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.85)] px-1.5 py-1.5">
+      <nav className="pointer-events-auto max-w-md mx-auto rounded-2xl bg-[#0b0d14]/95 border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.85)] px-1.5 py-1.5">
         <div className="flex items-center justify-around gap-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -36,7 +36,7 @@ export default function BottomNav({
                   haptic.select();
                   onSelectTab(tab.id);
                 }}
-                className={`relative flex flex-col items-center justify-center flex-1 min-w-0 py-1.5 px-1 rounded-xl transition-all cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center flex-1 min-w-0 py-1.5 px-1 rounded-xl transition-[background-color,color,transform] duration-200 active:scale-95 cursor-pointer ${
                   isActive
                     ? 'bg-white/12 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
                     : 'text-[#778090] hover:text-[#cbd5e1]'

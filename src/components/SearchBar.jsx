@@ -30,14 +30,14 @@ export default function SearchBar({
   return (
     <div className="fixed inset-0 z-50 pt-[61px] flex flex-col">
       <div
-        className="fixed inset-0 bg-black/75 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-black/80 anim-backdrop-in"
         onClick={() => {
           haptic.light();
           onClose();
         }}
       />
 
-      <div className="relative z-10 w-full bg-[#090b10] border-b border-white/15 shadow-2xl animate-[slideDown_0.2s_ease-out] max-h-[82dvh] overflow-y-auto safe-pb">
+      <div className="relative z-10 w-full bg-[#090b10] border-b border-white/15 shadow-2xl animate-[slideDown_0.22s_cubic-bezier(0.22,1,0.36,1)] max-h-[82dvh] overflow-y-auto scroll-touch safe-pb">
         <div className="max-w-4xl mx-auto px-4 py-5 space-y-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-white">

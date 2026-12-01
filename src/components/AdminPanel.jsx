@@ -1023,11 +1023,11 @@ export default function AdminPanel({
 
       {/* MODAL: ADD / EDIT PRODUCT */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 anim-backdrop-in">
           <div className="fixed inset-0" onClick={() => setEditingProduct(null)} />
           <form
             onSubmit={handleSaveProductSubmit}
-            className="relative z-10 w-full max-w-xl bg-[#090b10] border border-white/15 rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden"
+            className="relative z-10 w-full max-w-xl bg-[#090b10] border border-white/15 rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden anim-sheet-in"
           >
             <div className="px-5 py-3.5 border-b border-white/10 bg-[#06070a] flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-white">
@@ -1042,7 +1042,7 @@ export default function AdminPanel({
               </button>
             </div>
 
-            <div className="overflow-y-auto p-4 sm:p-5 space-y-4">
+            <div className="overflow-y-auto scroll-touch p-4 sm:p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] text-[#8f98a8]">Название *</label>

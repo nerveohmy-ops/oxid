@@ -83,7 +83,7 @@ export default function FavoritesView({
                 haptic.light();
                 onSelectProduct(product);
               }}
-              className="product-card-opt group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-all duration-200 cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+              className="group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-[transform,border-color] duration-200 ease-out active:scale-[0.985] cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
               <div className="relative aspect-[4/4.3] bg-[#12151e] overflow-hidden">
                 <FavoriteProductImage src={product.images?.[0]} alt={product.name} />
@@ -96,7 +96,7 @@ export default function FavoritesView({
                     onToggleFavorite(product.id);
                   }}
                   aria-label="Удалить из избранного"
-                  className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
+                  className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/65 flex items-center justify-center text-white/85 hover:text-white transition-colors cursor-pointer active:scale-90"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

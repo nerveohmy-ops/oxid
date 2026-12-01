@@ -12,6 +12,7 @@ function ProductCard({
 }) {
   const [justAdded, setJustAdded] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const addedTimerRef = useRef(null);
 
   useEffect(() => {
@@ -67,7 +68,7 @@ function ProductCard({
         haptic.light();
         onSelectProduct(product);
       }}
-      className="product-card-opt group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-all duration-200 cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      className="group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-[transform,border-color] duration-200 ease-out active:scale-[0.985] cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
     >
       {/* Full-bleed Photo Stage */}
       <div className="relative aspect-[4/4.3] bg-[#12151e] overflow-hidden">
@@ -79,8 +80,11 @@ function ProductCard({
             height={430}
             decoding="async"
             loading="lazy"
+            onLoad={() => setImgLoaded(true)}
             onError={() => setImgError(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+            className={`w-full h-full object-cover transition-[transform,opacity] duration-300 ease-out group-hover:scale-[1.04] ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center text-[#3e4656] gap-1.5 p-3 text-center">
@@ -94,7 +98,7 @@ function ProductCard({
 
         {/* Top-left Status, Badge & Discount */}
         <div className="absolute top-2.5 left-2.5 right-11 flex flex-wrap items-center gap-1">
-          <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-medium text-white inline-flex items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded-full bg-black/75 text-[10px] font-medium text-white inline-flex items-center gap-1.5">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
                 allVariantsOut
@@ -114,7 +118,7 @@ function ProductCard({
             </span>
           )}
           {badge === 'new' && (
-            <span className="px-2 py-0.5 rounded-full bg-[#1e293b]/90 border border-white/25 text-white text-[9px] font-bold uppercase tracking-wider">
+            <span className="px-2 py-0.5 rounded-full bg-[#1e293b]/95 border border-white/25 text-white text-[9px] font-bold uppercase tracking-wider">
               NEW
             </span>
           )}
@@ -130,7 +134,7 @@ function ProductCard({
           type="button"
           onClick={handleFavoriteClick}
           aria-label="В избранное"
-          className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white/80 hover:text-white hover:bg-black/70 transition-colors cursor-pointer"
+          className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/65 flex items-center justify-center text-white/85 hover:text-white hover:bg-black/85 transition-[background-color,transform] duration-150 active:scale-90 cursor-pointer"
         >
           <Heart
             className={`w-4 h-4 transition-colors ${
@@ -141,7 +145,7 @@ function ProductCard({
 
         {/* Bottom-left Photo Count */}
         {images.length > 1 && (
-          <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-[10px] font-medium text-white/90 inline-flex items-center gap-1">
+          <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-medium text-white/90 inline-flex items-center gap-1">
             <Layers className="w-2.5 h-2.5" />
             <span>{images.length}</span>
           </span>

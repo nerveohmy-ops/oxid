@@ -6,8 +6,8 @@ export default function AgeGateModal({ onConfirm }) {
   const [denied, setDenied] = useState(false);
 
   return (
-    <div className="fixed inset-0 z-[80] bg-[#06070a]/95 backdrop-blur-xl flex items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-2xl steel-panel p-6 text-center space-y-5 shadow-2xl">
+    <div className="fixed inset-0 z-[80] bg-[#06070a]/95 anim-backdrop-in flex items-center justify-center p-4">
+      <div className="w-full max-w-sm rounded-2xl steel-panel p-6 text-center space-y-5 shadow-2xl anim-pop-in">
         <div className="w-12 h-12 mx-auto rounded-xl bg-[#06070a] border border-white/15 flex items-center justify-center">
           {denied ? (
             <ShieldAlert className="w-5 h-5 text-red-300" />

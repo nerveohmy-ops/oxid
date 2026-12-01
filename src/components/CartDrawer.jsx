@@ -95,10 +95,10 @@ export default function CartDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/80 anim-backdrop-in">
       <div className="fixed inset-0" onClick={onClose} />
 
-      <div className="relative w-full max-w-md bg-[#07090d] border-l border-white/12 h-full flex flex-col z-10 shadow-2xl">
+      <div className="relative w-full max-w-md bg-[#07090d] border-l border-white/12 h-full flex flex-col z-10 shadow-2xl anim-drawer-in">
         {/* Header */}
         <div className="p-4 border-b border-white/10 bg-[#06070a] flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -152,7 +152,7 @@ export default function CartDrawer({
         )}
 
         {/* Items */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="flex-1 overflow-y-auto scroll-touch p-4 space-y-3">
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center space-y-3 py-16">
               <div className="w-12 h-12 rounded-xl bg-[#0c0e14] border border-white/12 flex items-center justify-center">

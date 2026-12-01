@@ -172,10 +172,10 @@ export default function ProductModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 anim-backdrop-in overflow-y-auto">
       <div className="fixed inset-0" onClick={onClose} />
 
-      <div className="relative w-full max-w-xl bg-[#090b10] border border-white/15 rounded-t-2xl sm:rounded-2xl z-10 max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+      <div className="relative w-full max-w-xl bg-[#090b10] border border-white/15 rounded-t-2xl sm:rounded-2xl z-10 max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl anim-sheet-in">
         {/* Top Bar */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-white/10 bg-[#06070a]">
           <span className="text-[11px] tracking-[0.14em] uppercase text-[#8f98a8] truncate">
@@ -226,7 +226,7 @@ export default function ProductModal({
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-5">
+        <div className="overflow-y-auto scroll-touch flex-1 p-4 sm:p-6 space-y-5">
           {/* Gallery */}
           <div className="space-y-2">
             <div
@@ -523,14 +523,14 @@ export default function ProductModal({
 
       {zoomOpen && currentImg && (
         <div
-          className="fixed inset-0 z-[60] bg-black/95 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-black/95 anim-backdrop-in flex items-center justify-center p-4"
           onClick={() => setZoomOpen(false)}
         >
           <button
             type="button"
             onClick={() => setZoomOpen(false)}
             aria-label="Закрыть просмотр"
-            className="absolute top-4 right-4 w-10 h-10 rounded-xl bg-[#11141c] border border-white/20 flex items-center justify-center text-white cursor-pointer"
+            className="absolute top-4 right-4 w-10 h-10 rounded-xl bg-[#11141c] border border-white/20 flex items-center justify-center text-white cursor-pointer active:scale-95"
           >
             <X className="w-5 h-5" />
           </button>
@@ -538,7 +538,7 @@ export default function ProductModal({
             src={currentImg}
             alt={product.name}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[85vh] object-contain select-none"
+            className="max-w-full max-h-[85vh] object-contain select-none anim-pop-in"
           />
         </div>
       )}

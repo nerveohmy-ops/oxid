@@ -15,17 +15,21 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  html {
+    background-color: #06070a;
+    -webkit-overflow-scrolling: touch;
+  }
+
   body {
     background-color: #06070a;
     background-image:
-      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(180, 196, 220, 0.08), transparent 70%),
-      radial-gradient(ellipse 60% 40% at 85% 95%, rgba(148, 163, 184, 0.04), transparent 70%);
-    background-attachment: fixed;
+      radial-gradient(ellipse 80% 420px at 50% 0%, rgba(180, 196, 220, 0.08), transparent 70%);
     color: #f8fafc;
     font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
     user-select: none;
     touch-action: manipulation;
     letter-spacing: -0.01em;
+    overscroll-behavior-y: contain;
   }
 }
 
@@ -68,7 +72,7 @@
 .chrome-btn {
   background: linear-gradient(135deg, #ffffff 0%, #d8dee9 55%, #f8fafc 100%);
   color: #050608;
-  box-shadow: 0 4px 20px rgba(226, 232, 240, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 18px rgba(226, 232, 240, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 .chrome-btn:hover {
@@ -76,7 +80,7 @@
 }
 
 .steel-panel {
-  background: linear-gradient(180deg, rgba(17, 20, 28, 0.92) 0%, rgba(10, 12, 17, 0.96) 100%);
+  background: linear-gradient(180deg, rgba(17, 20, 28, 0.96) 0%, rgba(10, 12, 17, 0.98) 100%);
   border: 1px solid rgba(226, 232, 240, 0.11);
 }
 
@@ -89,22 +93,112 @@
   padding-top: max(10px, env(safe-area-inset-top));
 }
 
-/* Offscreen catalog card layout/paint skipping for smooth 60fps scroll */
-.product-card-opt {
-  content-visibility: auto;
-  contain-intrinsic-size: 290px;
-  contain: layout style paint;
+/* Smooth touch scroll containers inside modals/drawers */
+.scroll-touch {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+/* GPU-only spring animations (transform + opacity) */
+@keyframes oxidBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes oxidSheetIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes oxidDrawerIn {
+  from {
+    opacity: 0.7;
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes oxidTabIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes oxidToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes oxidPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes slideDown {
   from {
     opacity: 0;
-    transform: translateY(-10px);
+    transform: translate3d(0, -10px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
+}
+
+.anim-backdrop-in {
+  animation: oxidBackdropIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-sheet-in {
+  animation: oxidSheetIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.anim-drawer-in {
+  animation: oxidDrawerIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+.anim-tab-in {
+  animation: oxidTabIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-toast-in {
+  animation: oxidToastIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-pop-in {
+  animation: oxidPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Prevent iOS WebView auto-zoom when focusing inputs < 16px */
