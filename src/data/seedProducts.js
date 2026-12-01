@@ -1,5 +1,4 @@
-// Каталог OXID, импортированный из https://t.me/oxidvapeshop
-// Фото сохранены локально в public/catalog/ (не протухают и грузятся с CDN)
+// Актуальный каталог OXID из https://t.me/oxidvapeshop (без удалённых позиций, с ценами и вкусами)
 
 export const SEED_PRODUCTS = [
   {
@@ -24,9 +23,11 @@ export const SEED_PRODUCTS = [
       'Черника Вишня',
       'Черника Лёд'
     ],
+    unavailableVariants: ['Малина Ежевика'],
+    badge: '',
     images: ['./catalog/tg-13.jpg'],
-    description: 'Линейка жидкостей PODONKI INFERNO повышенной крепости (8%). Наличие конкретных вкусов и актуальную стоимость уточняйте у менеджера.',
-    details: ['Линейка: PODONKI INFERNO', 'Крепость: 8%', 'Доступно вкусов: 12'],
+    description: 'Линейка жидкостей PODONKI INFERNO повышенной крепости (8%).',
+    details: ['Линейка: PODONKI INFERNO', 'Крепость: 8%', 'Вариантов: 12'],
     createdAt: '2026-11-21T14:18:22.000Z'
   },
   {
@@ -37,37 +38,27 @@ export const SEED_PRODUCTS = [
     availability: 'in_stock',
     price: 0,
     oldPrice: null,
-    variants: ['Уточнить вкус'],
-    images: ['./catalog/tg-12.jpg'],
-    description: 'Жидкости MONSTER VAPOR (5%). Актуальные вкусы в наличии и стоимость уточняйте у менеджера.',
-    details: ['Бренд: MONSTER VAPOR', 'Крепость: 5%'],
-    createdAt: '2026-11-21T14:18:21.000Z'
-  },
-  {
-    id: 'oxid-tg-11',
-    name: 'DABBLER SALT 5%',
-    brand: 'DABBLER',
-    category: 'liquids',
-    availability: 'in_stock',
-    price: 0,
-    oldPrice: null,
     variants: [
-      'Абрикос',
-      'Лимонад Буратино',
-      'Дыня',
-      'Крем сода',
-      'Манго',
-      'Персик',
-      'Грейпфрут',
-      'Кислое личи',
-      'Гранат',
-      'Арбуз',
-      'Апельсин'
+      'Киви с яблоком',
+      'Барбарис с малинкой',
+      'Цитрусовый чай с мёдом',
+      'Клубника со сливками',
+      'Ананас с кокосом и мятой',
+      'Киви с клубникой',
+      'Манго с апельсином',
+      'Ананас с дыней',
+      'Абрикос с малинкой',
+      'Клубничный энергетик',
+      'Грейпфрут с малинкой',
+      'Яблоко с клюквой',
+      'Манго с маракуйей'
     ],
-    images: ['./catalog/tg-11.jpg'],
-    description: 'Солевые жидкости DABBLER SALT (5%). Широкий выбор классических и лимонадных вкусов.',
-    details: ['Линейка: DABBLER SALT', 'Крепость: 5%', 'Доступно вкусов: 11'],
-    createdAt: '2026-11-21T14:18:20.000Z'
+    unavailableVariants: [],
+    badge: '',
+    images: ['./catalog/tg-12.jpg'],
+    description: 'Жидкости MONSTER VAPOR (5%). Широкий выбор фруктовых, ягодных и чайных миксов.',
+    details: ['Бренд: MONSTER VAPOR', 'Крепость: 5%', 'Вариантов: 13'],
+    createdAt: '2026-11-21T14:18:21.000Z'
   },
   {
     id: 'oxid-tg-10',
@@ -75,23 +66,24 @@ export const SEED_PRODUCTS = [
     brand: 'PODONKI',
     category: 'liquids',
     availability: 'in_stock',
-    price: 0,
+    price: 500,
     oldPrice: null,
     variants: [
+      'Классический баббл гам',
       'Смородина черника',
       'Скитлс',
       'Сочная дыня',
-      'Малина хвоя',
-      'Ежевика черника',
       'Ежевика малина',
       'Малина земляника',
-      'Ментол мята',
-      'Классический баббл гам',
+      'Малина хвоя',
+      'Ежевика черника',
       'Ананасовая газировка'
     ],
+    unavailableVariants: ['Малина хвоя'],
+    badge: '',
     images: ['./catalog/tg-10.jpg'],
-    description: 'Насыщенная линейка жидкостей PODONKI PODGON (5%). Наличие вкусов и цену уточняйте в чате.',
-    details: ['Линейка: PODONKI PODGON', 'Крепость: 5%', 'Доступно вкусов: 10'],
+    description: 'Насыщенная линейка жидкостей PODONKI PODGON (5%).',
+    details: ['Линейка: PODONKI PODGON', 'Крепость: 5%', 'Вариантов: 9'],
     createdAt: '2026-11-21T14:18:19.000Z'
   },
   {
@@ -100,7 +92,7 @@ export const SEED_PRODUCTS = [
     brand: 'AAOK',
     category: 'disposables',
     availability: 'in_stock',
-    price: 0,
+    price: 1200,
     oldPrice: null,
     variants: [
       'Клубника киви',
@@ -114,18 +106,20 @@ export const SEED_PRODUCTS = [
       'Яблочный всплеск',
       'Малина арбуз'
     ],
+    unavailableVariants: [],
+    badge: '',
     images: ['./catalog/tg-9.jpg'],
     description: 'Одноразовая электронная сигарета AAOK на 19000 затяжек с мягкой крепостью 2%.',
-    details: ['Ресурс: 19000 затяжек', 'Крепость: 2%', 'Доступно вкусов: 10'],
+    details: ['Ресурс: 19000 затяжек', 'Крепость: 2%', 'Вариантов: 10'],
     createdAt: '2026-11-21T14:18:18.000Z'
   },
   {
     id: 'oxid-tg-8',
-    name: 'AAOK 18000 тяжек 6%',
+    name: 'AAOK 18000 тяжек 2%',
     brand: 'AAOK',
     category: 'disposables',
     availability: 'in_stock',
-    price: 0,
+    price: 1250,
     oldPrice: null,
     variants: [
       'Клубника',
@@ -141,9 +135,11 @@ export const SEED_PRODUCTS = [
       'Мармеладные мишки',
       'Микс фрукт'
     ],
+    unavailableVariants: [],
+    badge: '',
     images: ['./catalog/tg-8.jpg'],
-    description: 'Одноразовая электронная сигарета AAOK на 18000 затяжек (крепость 6%).',
-    details: ['Ресурс: 18000 затяжек', 'Крепость: 6%', 'Доступно вкусов: 12'],
+    description: 'Одноразовая электронная сигарета AAOK на 18000 затяжек (крепость 2%).',
+    details: ['Ресурс: 18000 затяжек', 'Крепость: 2%', 'Вариантов: 12'],
     createdAt: '2026-11-21T14:18:17.000Z'
   },
   {
@@ -152,30 +148,20 @@ export const SEED_PRODUCTS = [
     brand: 'WAKA',
     category: 'disposables',
     availability: 'in_stock',
-    price: 0,
+    price: 2000,
     oldPrice: null,
     variants: [
-      'Клубника малина',
-      'Черные ягоды малина',
-      'Малиновая мята',
-      'Голубые ягоды ежевика',
-      'Сакура виноград',
-      'Черника малина',
-      'Клубника виноград',
-      'Клубника арбуз',
-      'Киви гуава',
-      'Вишня',
-      'Клубника киви',
-      'Черника клюква',
-      'Клюква виноград',
-      'Арбуз вишня',
-      'Арбуз',
-      'Тройные ягоды',
-      'Мята'
+      'Арбуз - вишня',
+      'Клубника - виноград',
+      'Виноград - сакура',
+      'Голубая малина с ежевикой',
+      'Киви с маракуйей и гуавой'
     ],
+    unavailableVariants: ['Виноград - сакура'],
+    badge: 'hit',
     images: ['./catalog/tg-7.jpg'],
     description: 'Популярная одноразовая система WAKA soPro на 20000 затяжек с яркой вкусопередачей.',
-    details: ['Модель: WAKA soPro', 'Ресурс: 20000 затяжек', 'Доступно вкусов: 17'],
+    details: ['Модель: WAKA soPro', 'Ресурс: 20000 затяжек', 'Вариантов: 5'],
     createdAt: '2026-11-21T14:18:16.000Z'
   },
   {
@@ -184,7 +170,7 @@ export const SEED_PRODUCTS = [
     brand: 'Fizzy',
     category: 'disposables',
     availability: 'in_stock',
-    price: 0,
+    price: 800,
     oldPrice: null,
     variants: [
       'Клубника киви гранат',
@@ -209,9 +195,11 @@ export const SEED_PRODUCTS = [
       'Арбуз',
       'Малина'
     ],
+    unavailableVariants: [],
+    badge: '',
     images: ['./catalog/tg-6.jpg'],
     description: 'Одноразовое устройство Fizzy на 12000 затяжек. Большая палитра фруктовых, десертных и напиточных вкусов.',
-    details: ['Модель: Fizzy 12000', 'Ресурс: 12000 затяжек', 'Доступно вкусов: 21'],
+    details: ['Модель: Fizzy 12000', 'Ресурс: 12000 затяжек', 'Вариантов: 21'],
     createdAt: '2026-11-21T14:18:15.000Z'
   },
   {
@@ -220,15 +208,17 @@ export const SEED_PRODUCTS = [
     brand: 'Vaporesso',
     category: 'cartridges',
     availability: 'in_stock',
-    price: 0,
+    price: 450,
     oldPrice: null,
     variants: ['0.4 Ом · 3 мл'],
+    unavailableVariants: [],
+    badge: '',
     images: ['./catalog/tg-5.jpg'],
     description: 'Сменный картридж Vaporesso XROS сопротивлением 0.4 Ом и увеличенным объёмом 3 мл.',
     details: [
       'Сопротивление: 0.4 Ом',
       'Объём: 3 мл',
-      'Совместимость: Xros Pro, Xros 4 / 4 mini, Xros 5 / 5 mini, Xros 6 / 6 mini'
+      'Совместимость: Xros Pro, Xros 4, Xros 4 mini, Xros 5, Xros 5 mini, Xros 6, Xros 6 mini'
     ],
     createdAt: '2026-11-21T14:18:14.000Z'
   },
@@ -241,6 +231,8 @@ export const SEED_PRODUCTS = [
     price: 0,
     oldPrice: null,
     variants: ['Синий', 'Розовый', 'Черно-розовый', 'Серый', 'Черный'],
+    unavailableVariants: [],
+    badge: '',
     images: ['./catalog/tg-4.jpg'],
     description: 'Компактная POD-система Vaporesso XROS 6 Mini во всех доступных расцветках.',
     details: [

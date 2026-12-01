@@ -477,14 +477,15 @@ export default async function handler(req, res) {
       }
 
       case 'import_channel': {
-        const existingRes = await db.execute(`SELECT id, name FROM products LIMIT 1000`);
-        const existingProducts = existingRes.rows.map((r) => ({ id: r.id, name: r.name }));
-        const { imported, skippedCount } = await fetchChannelProductsToImport(existingProducts);
+        const existingRes = await db.execute(`SELECT * FROM products LIMIT 1000`);
+        const existingProducts = existingRes.rows.map(mapProductRow);
+        const { imported, updated, skippedCount } = await fetchChannelProductsToImport(existingProducts);
 
+        const toWrite = [...imported, ...updated];
         const CHUNK_SIZE = 10;
-        for (let i = 0; i < imported.length; i += CHUNK_SIZE) {
-          const chunk = imported.slice(i, i + CHUNK_SIZE);
-          const stmts = chunk.map((p) => buildProductStatement(p, { ignoreConflict: true }));
+        for (let i = 0; i < toWrite.length; i += CHUNK_SIZE) {
+          const chunk = toWrite.slice(i, i + CHUNK_SIZE);
+          const stmts = chunk.map((p) => buildProductStatement(p, { ignoreConflict: false }));
           if (stmts.length > 0) {
             await db.batch(stmts, 'write');
           }
@@ -495,12 +496,13 @@ export default async function handler(req, res) {
         await recordAuditLog(db, {
           actor,
           action: 'import_channel',
-          details: { importedCount: imported.length, skippedCount }
+          details: { importedCount: imported.length, updatedCount: updated.length, skippedCount }
         });
 
         return res.status(200).json({
           ok: true,
           importedCount: imported.length,
+          updatedCount: updated.length,
           skippedCount,
           products: freshRes.rows.map(mapProductRow)
         });

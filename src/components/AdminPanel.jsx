@@ -219,11 +219,10 @@ export default function AdminPanel({
     if (res?.ok) {
       haptic.success();
       const importedCount = Number(res.importedCount) || 0;
+      const updatedCount = Number(res.updatedCount) || 0;
       const skippedCount = Number(res.skippedCount) || 0;
       setChannelImportNotice(
-        importedCount > 0
-          ? `Импортировано из @oxidvapeshop: ${importedCount} шт. (пропущено уже в базе: ${skippedCount})`
-          : `Новых постов не найдено (уже в базе: ${skippedCount})`
+        `Канал @oxidvapeshop: новых ${importedCount}, обновлено ${updatedCount}, пропущено ${skippedCount}`
       );
     } else {
       haptic.error();
