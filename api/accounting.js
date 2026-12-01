@@ -521,6 +521,75 @@ export default async function handler(req, res) {
         });
       }
 
+      case 'clear_entries': {
+        const existingEntriesRes = await db.execute(
+          `SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 2000`
+        );
+        const existingEntries = existingEntriesRes.rows.map(mapAccountingRow);
+
+        const stockDeltaByProduct = new Map();
+        for (const e of existingEntries) {
+          if (!e.productId) continue;
+          const prevDelta = stockDeltaByProduct.get(e.productId) || 0;
+          if (e.entryType === 'sale') {
+            stockDeltaByProduct.set(e.productId, prevDelta + e.quantity);
+          } else if (e.entryType === 'purchase') {
+            stockDeltaByProduct.set(e.productId, prevDelta - e.quantity);
+          }
+        }
+
+        const stmts = [{ sql: `DELETE FROM accounting_entries`, args: [] }];
+        if (stockDeltaByProduct.size > 0) {
+          const prodRows = await db.execute(`SELECT id, stock_qty FROM products LIMIT 1000`);
+          const stockMap = new Map(
+            prodRows.rows.map((r) => [r.id, Math.max(0, Math.round(Number(r.stock_qty) || 0))])
+          );
+          for (const [prodId, delta] of stockDeltaByProduct.entries()) {
+            if (!stockMap.has(prodId) || delta === 0) continue;
+            const nextQty = Math.max(0, stockMap.get(prodId) + delta);
+            stmts.push({
+              sql: `UPDATE products SET stock_qty = ? WHERE id = ?`,
+              args: [nextQty, prodId]
+            });
+          }
+        }
+
+        await db.batch(stmts, 'write');
+
+        const [productsRes, settings] = await Promise.all([
+          db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+          readSettings(db)
+        ]);
+
+        const products = productsRes.rows.map((row) => mapProductRow(row, { includeInternal: true }));
+        const summary = computeAccountingSummary([], products);
+
+        await recordAuditLog(db, {
+          actor,
+          action: 'accounting_clear',
+          targetId: 'all',
+          details: { clearedCount: existingEntries.length }
+        });
+
+        const chatId = resolveAccountingChatId(settings);
+        if (chatId && existingEntries.length > 0) {
+          const msg =
+            `🧹 <b>Журнал учёта очищен</b> (удалено записей: ${existingEntries.length})\n` +
+            `• Выполнил: <b>${escapeHtml(actorLabel)}</b>\n` +
+            `• Остатки по тестовым операциям откатаны\n` +
+            `💰 Касса: <b>0 ₽</b> | 📦 Склад: <b>${escapeHtml(formatRub(summary.stockValue))}</b>`;
+          await notifyAccountingGroup(chatId, msg);
+        }
+
+        return res.status(200).json({
+          ok: true,
+          clearedCount: existingEntries.length,
+          entries: [],
+          products,
+          summary
+        });
+      }
+
       default:
         return res.status(400).json({ ok: false, error: `Unknown accounting action: ${action}` });
     }

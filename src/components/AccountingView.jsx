@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  TrendingUp,
-  TrendingDown,
   Wallet,
   Package,
   RefreshCw,
@@ -24,17 +22,19 @@ import { haptic, registerBackHandler } from '../utils/telegram';
 
 const PERIODS = [
   { id: 'today', label: 'Сегодня' },
-  { id: '7d', label: '7 дней' },
-  { id: '30d', label: '30 дней' },
+  { id: '7d', label: '7 дн' },
+  { id: '30d', label: '30 дн' },
   { id: 'all', label: 'Всё' }
 ];
 
 const MODAL_TYPES = [
-  { id: 'sale', label: 'Продажа' },
-  { id: 'purchase', label: 'Закуп' },
+  { id: 'sale', label: 'Продали' },
+  { id: 'purchase', label: 'Купили' },
   { id: 'expense', label: 'Расход' },
   { id: 'adjustment', label: 'Касса' }
 ];
+
+const EXPENSE_PRESETS = ['Доставка', 'Реклама', 'Упаковка', 'Брак / списание', 'Комиссия'];
 
 const ENTRY_TYPE_META = {
   sale: { label: 'Продажа', badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' },
@@ -117,7 +117,6 @@ const computeWindowSummary = (entries, periodId) => {
     expenses,
     adjustments,
     cogs,
-    cashFlow: revenue - purchases - expenses + adjustments,
     netProfit: revenue - cogs - expenses
   };
 };
@@ -144,6 +143,8 @@ export default function AccountingView({
   const [stockSearch, setStockSearch] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [busyDeleteId, setBusyDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [isClearingAll, setIsClearingAll] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   // Inline stock & cost editor inside "Склад"
@@ -152,7 +153,7 @@ export default function AccountingView({
   const [inlineQtyInput, setInlineQtyInput] = useState('');
   const [isSavingInlineStock, setIsSavingInlineStock] = useState(false);
 
-  // Modal state for creating an accounting entry
+  // Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [formType, setFormType] = useState('sale');
   const [productPickerOpen, setProductPickerOpen] = useState(false);
@@ -233,12 +234,14 @@ export default function AccountingView({
   const stockMetrics = useMemo(() => {
     let totalUnits = 0;
     let totalCostValue = 0;
+    let unpricedCount = 0;
     const list = [...serverProducts];
     for (const p of list) {
       const qty = Math.max(0, Math.round(Number(p.stockQty) || 0));
       const cost = Math.max(0, Math.round(Number(p.costPrice) || 0));
       totalUnits += qty;
       totalCostValue += qty * cost;
+      if (cost <= 0) unpricedCount += 1;
     }
     const q = stockSearch.trim().toLowerCase();
     const filtered = q
@@ -249,7 +252,7 @@ export default function AccountingView({
         )
       : list;
     filtered.sort((a, b) => (Number(b.stockQty) || 0) - (Number(a.stockQty) || 0));
-    return { totalUnits, totalCostValue, filtered };
+    return { totalUnits, totalCostValue, unpricedCount, filtered };
   }, [serverProducts, stockSearch]);
 
   const selectedProductObj = useMemo(
@@ -292,7 +295,7 @@ export default function AccountingView({
     setQtyInput('1');
     setAdjDirection('in');
     setPaymentMethod('cash');
-    setHolderInput(currentActorLabel || knownHolders[0] || '');
+    setHolderInput(currentActorLabel || '');
     setNoteInput('');
 
     if (presetProduct) {
@@ -424,9 +427,7 @@ export default function AccountingView({
       if (data.summary) setSummary(data.summary);
       setModalOpen(false);
       showNotice(
-        data.notified
-          ? 'Сохранено и отправлено в группу'
-          : 'Операция сохранена'
+        data.notified ? 'Записано и отправлено в группу' : 'Операция сохранена'
       );
     } catch (err) {
       setFormError(err?.message || 'Ошибка сохранения операции');
@@ -452,6 +453,26 @@ export default function AccountingView({
       showNotice(err?.message || 'Не удалось удалить запись');
     } finally {
       setBusyDeleteId(null);
+    }
+  };
+
+  const handleClearAllEntries = async () => {
+    setIsClearingAll(true);
+    try {
+      const data = await sendAccountingAction('clear_entries', {});
+      haptic.medium();
+      setConfirmClearAll(false);
+      setEntries(data.entries || []);
+      if (Array.isArray(data.products)) {
+        setServerProducts(data.products);
+        onProductsUpdated?.(data.products);
+      }
+      if (data.summary) setSummary(data.summary);
+      showNotice(`Очищено записей: ${data.clearedCount || 0}`);
+    } catch (err) {
+      showNotice(err?.message || 'Не удалось очистить журнал');
+    } finally {
+      setIsClearingAll(false);
     }
   };
 
@@ -495,7 +516,7 @@ export default function AccountingView({
       'Цена_шт',
       'Закуп_шт',
       'Способ',
-      'Ответственный',
+      'Кто',
       'Комментарий'
     ];
     const rows = visibleEntries.map((e) => [
@@ -540,46 +561,47 @@ export default function AccountingView({
     return total - uCost * qty;
   }, [formType, amountInput, qtyInput, unitCostInput]);
 
+  const holderFieldLabel =
+    formType === 'sale'
+      ? 'Кто принял деньги'
+      : formType === 'adjustment'
+        ? 'Кто внёс / забрал'
+        : 'Кто оплатил';
+
   return (
-    <div className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 pb-28 space-y-4">
+    <div className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 pb-28 space-y-3.5">
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-oxid font-bold text-white uppercase tracking-wide">
-              Учёт и касса
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                haptic.light();
-                if (!notificationConfigured && onGoToAdminSettings) {
-                  onGoToAdminSettings();
-                }
-              }}
-              className={`px-2 py-0.5 rounded-full border text-[10px] font-medium inline-flex items-center gap-1 shrink-0 ${
-                notificationConfigured
-                  ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
-                  : 'bg-amber-500/12 border-amber-400/35 text-amber-200 cursor-pointer'
-              }`}
-              title={notificationConfigured ? 'Уведомления в группу активны' : 'Настроить ID группы'}
-            >
-              {notificationConfigured ? (
-                <>
-                  <Bell className="w-2.5 h-2.5" />
-                  <span>Группа</span>
-                </>
-              ) : (
-                <>
-                  <BellOff className="w-2.5 h-2.5" />
-                  <span>Привязать чат</span>
-                </>
-              )}
-            </button>
-          </div>
-          <p className="text-[11px] text-[#8f98a8] mt-0.5">
-            Касса, закупки, чистая прибыль и склад
-          </p>
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-base sm:text-lg font-oxid font-bold text-white uppercase tracking-wide">
+            Учёт
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.light();
+              if (!notificationConfigured && onGoToAdminSettings) {
+                onGoToAdminSettings();
+              }
+            }}
+            className={`px-2 py-0.5 rounded-full border text-[10px] font-medium inline-flex items-center gap-1 shrink-0 ${
+              notificationConfigured
+                ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
+                : 'bg-amber-500/12 border-amber-400/35 text-amber-200 cursor-pointer'
+            }`}
+          >
+            {notificationConfigured ? (
+              <>
+                <Bell className="w-2.5 h-2.5" />
+                <span>Чат ✓</span>
+              </>
+            ) : (
+              <>
+                <BellOff className="w-2.5 h-2.5" />
+                <span>Привязать чат</span>
+              </>
+            )}
+          </button>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -591,7 +613,7 @@ export default function AccountingView({
             }}
             disabled={isLoading}
             aria-label="Обновить"
-            className="w-9 h-9 rounded-xl bg-[#0c0e14] border border-white/15 hover:border-white/40 text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
+            className="w-8 h-8 rounded-xl bg-[#0c0e14] border border-white/15 hover:border-white/40 text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
@@ -599,9 +621,10 @@ export default function AccountingView({
             type="button"
             onClick={handleExportCsv}
             disabled={visibleEntries.length === 0}
-            className="h-9 px-3 rounded-xl bg-[#0c0e14] border border-white/15 hover:border-white/40 text-xs text-[#cbd5e1] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+            aria-label="Экспорт CSV"
+            className="h-8 px-2.5 rounded-xl bg-[#0c0e14] border border-white/15 hover:border-white/40 text-[11px] text-[#cbd5e1] inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3 h-3" />
             <span>CSV</span>
           </button>
         </div>
@@ -620,72 +643,96 @@ export default function AccountingView({
         </div>
       )}
 
-      {/* Main 4 KPI Cards */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-        <div className="p-3.5 sm:p-4 rounded-2xl steel-panel space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-[#94a3b8]">
-            <span>Касса сейчас</span>
-            <Wallet className="w-3.5 h-3.5 text-[#cbd5e1]" />
+      {/* Primary Hero Balance Card */}
+      <div className="p-4 rounded-2xl steel-panel space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-[#94a3b8]">Деньги в кассе сейчас</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                  cashBalance > 0
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : cashBalance < 0
+                      ? 'bg-red-500/15 text-red-300'
+                      : 'bg-white/10 text-[#94a3b8]'
+                }`}
+              >
+                {cashBalance > 0 ? 'В плюсе' : cashBalance < 0 ? 'В минусе' : 'Ноль'}
+              </span>
+            </div>
+            <div
+              className={`text-2xl sm:text-3xl font-mono-num font-bold tracking-tight ${
+                cashBalance > 0
+                  ? 'text-emerald-300'
+                  : cashBalance < 0
+                    ? 'text-red-300'
+                    : 'text-white'
+              }`}
+            >
+              {formatRub(cashBalance, { signed: cashBalance > 0 })}
+            </div>
           </div>
-          <div
-            className={`text-lg sm:text-xl font-mono-num font-bold ${
-              cashBalance >= 0 ? 'text-emerald-300' : 'text-red-300'
-            }`}
-          >
-            {formatRub(cashBalance, { signed: cashBalance > 0 })}
+
+          <div className="text-right space-y-0.5 shrink-0">
+            <div className="text-[11px] text-[#94a3b8]">Прибыль с продаж</div>
+            <div
+              className={`text-base sm:text-lg font-mono-num font-bold ${
+                netProfitTotal > 0
+                  ? 'text-white'
+                  : netProfitTotal < 0
+                    ? 'text-red-300'
+                    : 'text-[#cbd5e1]'
+              }`}
+            >
+              {formatRub(netProfitTotal, { signed: netProfitTotal > 0 })}
+            </div>
           </div>
-          <p className="text-[10px] text-[#7e8696]">
-            {cashBalance >= 0 ? 'В плюсе по деньгам' : 'Касса в минусе'}
-          </p>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-2xl steel-panel space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-[#94a3b8]">
-            <span>Чистая прибыль</span>
-            {netProfitTotal >= 0 ? (
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-300" />
-            ) : (
-              <TrendingDown className="w-3.5 h-3.5 text-red-300" />
-            )}
+        <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-white/10 text-[11px]">
+          <div className="flex items-center gap-1.5 text-[#94a3b8]">
+            <Package className="w-3.5 h-3.5 text-[#cbd5e1] shrink-0" />
+            <span>
+              Склад:{' '}
+              <strong className="text-white font-mono-num">{formatRub(stockValueTotal)}</strong>{' '}
+              <span className="text-[10px]">({stockUnitsTotal} шт)</span>
+            </span>
           </div>
-          <div
-            className={`text-lg sm:text-xl font-mono-num font-bold ${
-              netProfitTotal >= 0 ? 'text-white' : 'text-red-300'
-            }`}
-          >
-            {formatRub(netProfitTotal, { signed: netProfitTotal > 0 })}
+          <div className="text-right text-[#94a3b8]">
+            С учётом товара:{' '}
+            <strong
+              className={`font-mono-num ${netWorth >= 0 ? 'text-emerald-200' : 'text-red-300'}`}
+            >
+              {formatRub(netWorth, { signed: netWorth > 0 })}
+            </strong>
           </div>
-          <p className="text-[10px] text-[#7e8696]">Маржа − расходы</p>
         </div>
 
-        <div className="p-3.5 sm:p-4 rounded-2xl steel-panel space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-[#94a3b8]">
-            <span>Склад (в закупе)</span>
-            <Package className="w-3.5 h-3.5 text-[#cbd5e1]" />
+        {summary && (entries.length > 0 || holderEntries.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/8 text-[10px]">
+            <span className="px-2 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[#cbd5e1]">
+              Нал: <strong className="text-white font-mono-num">{formatRub(summary.cashByMethod?.cash || 0)}</strong>
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[#cbd5e1]">
+              Перевод: <strong className="text-white font-mono-num">{formatRub(summary.cashByMethod?.transfer || 0)}</strong>
+            </span>
+            {holderEntries.map(([holder, bal]) => (
+              <span
+                key={holder}
+                className="px-2 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[#cbd5e1]"
+              >
+                {holder}:{' '}
+                <strong className={`font-mono-num ${bal >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
+                  {formatRub(bal, { signed: bal > 0 })}
+                </strong>
+              </span>
+            ))}
           </div>
-          <div className="text-lg sm:text-xl font-mono-num font-bold text-white">
-            {formatRub(stockValueTotal)}
-          </div>
-          <p className="text-[10px] text-[#7e8696]">{stockUnitsTotal} шт. в наличии</p>
-        </div>
-
-        <div className="p-3.5 sm:p-4 rounded-2xl steel-panel space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-[#94a3b8]">
-            <span>Касса + Склад</span>
-            <ArrowLeftRight className="w-3.5 h-3.5 text-[#cbd5e1]" />
-          </div>
-          <div
-            className={`text-lg sm:text-xl font-mono-num font-bold ${
-              netWorth >= 0 ? 'text-emerald-200' : 'text-red-300'
-            }`}
-          >
-            {formatRub(netWorth, { signed: netWorth > 0 })}
-          </div>
-          <p className="text-[10px] text-[#7e8696]">Общие активы</p>
-        </div>
+        )}
       </div>
 
-      {/* Quick Action Buttons */}
+      {/* Quick Action Row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button
           type="button"
@@ -693,7 +740,7 @@ export default function AccountingView({
           className="px-3 py-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 active:scale-[0.98] text-emerald-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform"
         >
           <Plus className="w-4 h-4" />
-          <span>Продажа</span>
+          <span>Продали</span>
         </button>
         <button
           type="button"
@@ -701,7 +748,7 @@ export default function AccountingView({
           className="px-3 py-3 rounded-2xl bg-sky-500/15 border border-sky-400/35 active:scale-[0.98] text-sky-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform"
         >
           <Package className="w-4 h-4" />
-          <span>Закуп партии</span>
+          <span>Купили товар</span>
         </button>
         <button
           type="button"
@@ -717,16 +764,14 @@ export default function AccountingView({
           className="px-3 py-3 rounded-2xl bg-white/8 border border-white/20 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform"
         >
           <ArrowLeftRight className="w-4 h-4" />
-          <span>Касса / Вывод</span>
+          <span>Внести / Забрать</span>
         </button>
       </div>
 
-      {/* Period Summary */}
-      <div className="p-3.5 sm:p-4 rounded-2xl steel-panel space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-white">
-            Отчёт за период
-          </span>
+      {/* Period Summary Strip */}
+      <div className="p-3 rounded-2xl steel-panel space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-[#94a3b8]">Движение за:</span>
           <div className="flex gap-1">
             {PERIODS.map((p) => (
               <button
@@ -736,9 +781,9 @@ export default function AccountingView({
                   haptic.select();
                   setPeriod(p.id);
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] border cursor-pointer transition-colors ${
+                className={`px-2 py-0.5 rounded-lg text-[10px] border cursor-pointer transition-colors ${
                   period === p.id
-                    ? 'chrome-btn border-white font-semibold'
+                    ? 'chrome-btn border-white font-bold'
                     : 'bg-[#06070a] border-white/12 text-[#8f98a8] hover:text-white'
                 }`}
               >
@@ -748,99 +793,96 @@ export default function AccountingView({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-          <div className="p-2.5 rounded-xl bg-[#06070a] border border-white/10">
-            <div className="text-[10px] text-[#7e8696]">Выручка</div>
-            <div className="font-mono-num font-bold text-emerald-300 mt-0.5">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="py-1.5 px-2 rounded-xl bg-[#06070a] border border-white/8">
+            <div className="text-[9px] text-[#7e8696]">Пришло</div>
+            <div className="text-xs font-mono-num font-bold text-emerald-300 mt-0.5">
               +{formatRub(windowStats.revenue)}
             </div>
           </div>
-          <div className="p-2.5 rounded-xl bg-[#06070a] border border-white/10">
-            <div className="text-[10px] text-[#7e8696]">Закупки</div>
-            <div className="font-mono-num font-bold text-sky-300 mt-0.5">
+          <div className="py-1.5 px-2 rounded-xl bg-[#06070a] border border-white/8">
+            <div className="text-[9px] text-[#7e8696]">На закуп</div>
+            <div className="text-xs font-mono-num font-bold text-sky-300 mt-0.5">
               -{formatRub(windowStats.purchases)}
             </div>
           </div>
-          <div className="p-2.5 rounded-xl bg-[#06070a] border border-white/10">
-            <div className="text-[10px] text-[#7e8696]">Расходы</div>
-            <div className="font-mono-num font-bold text-red-300 mt-0.5">
+          <div className="py-1.5 px-2 rounded-xl bg-[#06070a] border border-white/8">
+            <div className="text-[9px] text-[#7e8696]">Расходы</div>
+            <div className="text-xs font-mono-num font-bold text-red-300 mt-0.5">
               -{formatRub(windowStats.expenses)}
             </div>
           </div>
-          <div className="p-2.5 rounded-xl bg-[#06070a] border border-white/10">
-            <div className="text-[10px] text-[#7e8696]">Маржа (чист.)</div>
-            <div
-              className={`font-mono-num font-bold mt-0.5 ${
-                windowStats.netProfit >= 0 ? 'text-white' : 'text-red-300'
-              }`}
-            >
-              {formatRub(windowStats.netProfit, { signed: windowStats.netProfit > 0 })}
-            </div>
-          </div>
+        </div>
+      </div>
+
+      {/* Tabs: History vs Stock */}
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              haptic.select();
+              setSubTab('ledger');
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+              subTab === 'ledger'
+                ? 'chrome-btn border-white'
+                : 'bg-[#0c0e14] border-white/12 text-[#8f98a8] hover:text-white'
+            }`}
+          >
+            История ({visibleEntries.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              haptic.select();
+              setSubTab('stock');
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+              subTab === 'stock'
+                ? 'chrome-btn border-white'
+                : 'bg-[#0c0e14] border-white/12 text-[#8f98a8] hover:text-white'
+            }`}
+          >
+            Склад ({serverProducts.length})
+          </button>
         </div>
 
-        {summary && (
-          <div className="pt-2.5 border-t border-white/10 space-y-2 text-[11px]">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[#8f98a8] mr-1">Способы:</span>
-              <span className="px-2 py-0.5 rounded-lg bg-[#06070a] border border-white/10 text-[#cbd5e1]">
-                Нал: <strong className="text-white font-mono-num">{formatRub(summary.cashByMethod?.cash || 0)}</strong>
-              </span>
-              <span className="px-2 py-0.5 rounded-lg bg-[#06070a] border border-white/10 text-[#cbd5e1]">
-                Перевод: <strong className="text-white font-mono-num">{formatRub(summary.cashByMethod?.transfer || 0)}</strong>
-              </span>
-            </div>
-
-            {holderEntries.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[#8f98a8] mr-1">На руках:</span>
-                {holderEntries.map(([holder, bal]) => (
-                  <span
-                    key={holder}
-                    className="px-2 py-0.5 rounded-lg bg-[#06070a] border border-white/10 text-[#cbd5e1]"
-                  >
-                    {holder}:{' '}
-                    <strong className={`font-mono-num ${bal >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
-                      {formatRub(bal, { signed: bal > 0 })}
-                    </strong>
-                  </span>
-                ))}
+        {subTab === 'ledger' && entries.length > 0 && (
+          <div>
+            {confirmClearAll ? (
+              <div className="flex items-center gap-1 text-[10px]">
+                <button
+                  type="button"
+                  disabled={isClearingAll}
+                  onClick={handleClearAllEntries}
+                  className="px-2 py-1 rounded-lg bg-red-500/20 border border-red-400/50 text-red-200 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isClearingAll ? '...' : `Очистить (${entries.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="px-2 py-1 rounded-lg bg-[#06070a] border border-white/15 text-[#94a3b8] cursor-pointer"
+                >
+                  Нет
+                </button>
               </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  haptic.light();
+                  setConfirmClearAll(true);
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-[#0c0e14] border border-white/12 hover:border-red-400/40 text-[10px] text-[#8f98a8] hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Очистить</span>
+              </button>
             )}
           </div>
         )}
-      </div>
-
-      {/* Subtabs: Ledger vs Stock */}
-      <div className="flex items-center gap-2 border-b border-white/10 pb-2">
-        <button
-          type="button"
-          onClick={() => {
-            haptic.select();
-            setSubTab('ledger');
-          }}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
-            subTab === 'ledger'
-              ? 'chrome-btn border-white'
-              : 'bg-[#0c0e14] border-white/12 text-[#8f98a8] hover:text-white'
-          }`}
-        >
-          Журнал ({visibleEntries.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            haptic.select();
-            setSubTab('stock');
-          }}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
-            subTab === 'stock'
-              ? 'chrome-btn border-white'
-              : 'bg-[#0c0e14] border-white/12 text-[#8f98a8] hover:text-white'
-          }`}
-        >
-          Склад ({serverProducts.length})
-        </button>
       </div>
 
       {/* SUBTAB: LEDGER */}
@@ -874,7 +916,7 @@ export default function AccountingView({
 
           {visibleEntries.length === 0 ? (
             <div className="p-6 rounded-2xl steel-panel text-center text-xs text-[#7e8696]">
-              Операций за выбранный период пока нет. Нажмите «+ Продажа» или «Закуп партии».
+              Пока пусто. Нажмите «+ Продали» или «Купили товар» выше.
             </div>
           ) : (
             <div className="space-y-2">
@@ -903,7 +945,7 @@ export default function AccountingView({
                           <span className="text-[10px] text-[#7e8696]">
                             {formatDateShort(entry.createdAt)}
                           </span>
-                          <span className="text-[10px] text-[#94a3b8]">
+                          <span className="text-[10px] text-[#cbd5e1] font-medium">
                             · {entry.holder || 'Касса'}
                           </span>
                         </div>
@@ -937,7 +979,7 @@ export default function AccountingView({
                               dealProfit >= 0 ? 'text-emerald-400/90' : 'text-red-400/90'
                             }`}
                           >
-                            маржа {formatRub(dealProfit, { signed: dealProfit > 0 })}
+                            прибыль {formatRub(dealProfit, { signed: dealProfit > 0 })}
                           </div>
                         )}
                       </div>
@@ -946,7 +988,7 @@ export default function AccountingView({
                     <div className="flex items-center justify-end pt-1 border-t border-white/6">
                       {isConfirming ? (
                         <div className="flex items-center gap-1.5 text-[11px]">
-                          <span className="text-[#cbd5e1]">Удалить и откатить склад?</span>
+                          <span className="text-[#cbd5e1]">Удалить и вернуть склад?</span>
                           <button
                             type="button"
                             disabled={isDeleting}
@@ -987,7 +1029,15 @@ export default function AccountingView({
 
       {/* SUBTAB: STOCK */}
       {subTab === 'stock' && (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
+          {stockMetrics.unpricedCount > 0 && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/12 text-[11px] text-[#cbd5e1]">
+              Нажмите карандаш <Pencil className="w-3 h-3 inline mx-0.5" /> на товаре, чтобы указать его{' '}
+              <strong className="text-white">закупочную цену</strong> и{' '}
+              <strong className="text-white">остаток (шт.)</strong> — тогда прибыль с продаж посчитается автоматически.
+            </div>
+          )}
+
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-[#7e8696] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -1016,7 +1066,7 @@ export default function AccountingView({
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-[#8f98a8]">
                         <span>
-                          Розн: <strong className="text-white font-mono-num">{formatRub(p.price)}</strong>
+                          Цена: <strong className="text-white font-mono-num">{formatRub(p.price)}</strong>
                         </span>
                         <span>·</span>
                         <span>
@@ -1026,7 +1076,7 @@ export default function AccountingView({
                           <>
                             <span>·</span>
                             <span className={unitMargin >= 0 ? 'text-emerald-300' : 'text-red-300'}>
-                              Маржа: {formatRub(unitMargin, { signed: unitMargin > 0 })}
+                              +{formatRub(unitMargin)}/шт
                             </span>
                           </>
                         )}
@@ -1064,14 +1114,14 @@ export default function AccountingView({
                         onClick={() => openEntryModal('sale', p)}
                         className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200 cursor-pointer"
                       >
-                        + Продать
+                        + Продали
                       </button>
                       <button
                         type="button"
                         onClick={() => openEntryModal('purchase', p)}
                         className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-[11px] font-semibold text-sky-200 cursor-pointer"
                       >
-                        + Закуп
+                        + Купили
                       </button>
                     </div>
                   </div>
@@ -1115,7 +1165,7 @@ export default function AccountingView({
         </div>
       )}
 
-      {/* ENTRY MODAL (Portaled to document.body so BottomNav NEVER covers it) */}
+      {/* ENTRY MODAL */}
       {modalOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1133,12 +1183,12 @@ export default function AccountingView({
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs sm:text-sm font-oxid font-bold text-white uppercase tracking-wider">
                     {formType === 'sale'
-                      ? 'Новая продажа'
+                      ? 'Записать продажу'
                       : formType === 'purchase'
-                        ? 'Закуп партии'
+                        ? 'Купили товар на склад'
                         : formType === 'expense'
-                          ? 'Новый расход'
-                          : 'Движение кассы'}
+                          ? 'Записать расход'
+                          : 'Внести или забрать деньги'}
                   </h3>
                   <button
                     type="button"
@@ -1150,7 +1200,6 @@ export default function AccountingView({
                   </button>
                 </div>
 
-                {/* Quick Type Switcher */}
                 <div className="grid grid-cols-4 gap-1.5">
                   {MODAL_TYPES.map((t) => (
                     <button
@@ -1173,9 +1222,10 @@ export default function AccountingView({
               <div className="flex-1 overflow-y-auto scroll-touch p-4 space-y-3.5">
                 {(formType === 'sale' || formType === 'purchase') && (
                   <>
-                    {/* Compact Collapsible Product Picker */}
                     <div className="space-y-2">
-                      <label className="text-[11px] text-[#8f98a8] block">Товар</label>
+                      <label className="text-[11px] text-[#8f98a8] block">
+                        {formType === 'sale' ? 'Что продали' : 'Что купили'}
+                      </label>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -1192,7 +1242,7 @@ export default function AccountingView({
                           >
                             {selectedProductObj
                               ? `${selectedProductObj.brand ? `${selectedProductObj.brand} · ` : ''}${selectedProductObj.name}`
-                              : 'Выбрать товар из каталога (или ввести ниже)'}
+                              : 'Выбрать товар из каталога'}
                           </span>
                           <ChevronDown
                             className={`w-4 h-4 text-[#8f98a8] shrink-0 transition-transform ${
@@ -1254,13 +1304,12 @@ export default function AccountingView({
                           type="text"
                           value={customItemName}
                           onChange={(e) => setCustomItemName(e.target.value)}
-                          placeholder="Или введите название вручную..."
+                          placeholder="Или напишите название вручную..."
                           className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
                         />
                       )}
                     </div>
 
-                    {/* Single-Line Horizontal Scroll Flavor Strip */}
                     {selectedProductObj?.variants?.length > 0 && (
                       <div className="space-y-1">
                         <label className="text-[11px] text-[#8f98a8] block">
@@ -1289,10 +1338,9 @@ export default function AccountingView({
                       </div>
                     )}
 
-                    {/* Qty Stepper + Unit Price / Cost */}
                     <div className="grid grid-cols-3 gap-2">
                       <div className="space-y-1">
-                        <label className="text-[11px] text-[#8f98a8] block">Кол-во</label>
+                        <label className="text-[11px] text-[#8f98a8] block">Сколько шт</label>
                         <div className="flex items-center bg-[#06070a] border border-white/15 rounded-xl overflow-hidden h-[42px]">
                           <button
                             type="button"
@@ -1332,7 +1380,7 @@ export default function AccountingView({
                             />
                           </div>
                           <div className="space-y-1">
-                            <label className="text-[11px] text-[#8f98a8] block">Закуп/шт</label>
+                            <label className="text-[11px] text-[#8f98a8] block">Себест./шт</label>
                             <input
                               type="number"
                               min="0"
@@ -1346,7 +1394,7 @@ export default function AccountingView({
                       ) : (
                         <div className="col-span-2 space-y-1">
                           <label className="text-[11px] text-[#8f98a8] block">
-                            Цена закупа за 1 шт (₽)
+                            Цена за 1 шт в закупе (₽)
                           </label>
                           <input
                             type="number"
@@ -1362,6 +1410,31 @@ export default function AccountingView({
                   </>
                 )}
 
+                {formType === 'expense' && (
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] text-[#8f98a8] block">На что ушли деньги</label>
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {EXPENSE_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            haptic.select();
+                            setNoteInput(preset);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] border shrink-0 cursor-pointer ${
+                            noteInput === preset
+                              ? 'chrome-btn border-white font-semibold'
+                              : 'bg-[#06070a] border-white/12 text-[#94a3b8]'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {formType === 'adjustment' && (
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -1373,7 +1446,7 @@ export default function AccountingView({
                           : 'bg-[#06070a] border-white/12 text-[#8f98a8]'
                       }`}
                     >
-                      + Внести в кассу
+                      + Вложили в кассу
                     </button>
                     <button
                       type="button"
@@ -1384,7 +1457,7 @@ export default function AccountingView({
                           : 'bg-[#06070a] border-white/12 text-[#8f98a8]'
                       }`}
                     >
-                      − Забрать из кассы
+                      − Забрали из кассы
                     </button>
                   </div>
                 )}
@@ -1392,7 +1465,13 @@ export default function AccountingView({
                 {/* Total Amount */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <label className="text-[11px] text-[#8f98a8]">Итоговая сумма (₽)</label>
+                    <label className="text-[11px] text-[#8f98a8]">
+                      {formType === 'sale'
+                        ? 'Сколько получили (₽)'
+                        : formType === 'adjustment'
+                          ? 'Сумма (₽)'
+                          : 'Сколько потратили (₽)'}
+                    </label>
                     {estimatedSaleProfit !== null && (
                       <span
                         className={`px-2 py-0.5 rounded-md text-[11px] font-mono-num font-semibold ${
@@ -1401,7 +1480,7 @@ export default function AccountingView({
                             : 'bg-red-500/15 text-red-300'
                         }`}
                       >
-                        Маржа: {formatRub(estimatedSaleProfit, { signed: estimatedSaleProfit > 0 })}
+                        Прибыль: {formatRub(estimatedSaleProfit, { signed: estimatedSaleProfit > 0 })}
                       </span>
                     )}
                   </div>
@@ -1416,58 +1495,56 @@ export default function AccountingView({
                   />
                 </div>
 
-                {/* Payment Method + Holder */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#8f98a8] block">Способ оплаты</label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {PAYMENT_OPTIONS.map((opt) => (
+                {/* Payment Method */}
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8] block">Способ оплаты</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {PAYMENT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(opt.id)}
+                        className={`py-2 rounded-xl text-[11px] border cursor-pointer ${
+                          paymentMethod === opt.id
+                            ? 'chrome-btn border-white font-semibold'
+                            : 'bg-[#06070a] border-white/12 text-[#8f98a8]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Holder */}
+                <div className="space-y-1.5">
+                  <label className="text-[11px] text-[#8f98a8] block">{holderFieldLabel}</label>
+                  {knownHolders.length > 0 && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {knownHolders.map((h) => (
                         <button
-                          key={opt.id}
+                          key={h}
                           type="button"
-                          onClick={() => setPaymentMethod(opt.id)}
-                          className={`py-2 rounded-xl text-[11px] border cursor-pointer ${
-                            paymentMethod === opt.id
+                          onClick={() => setHolderInput(h)}
+                          className={`px-3 py-1 rounded-lg text-[11px] border shrink-0 cursor-pointer ${
+                            holderInput === h
                               ? 'chrome-btn border-white font-semibold'
                               : 'bg-[#06070a] border-white/12 text-[#8f98a8]'
                           }`}
                         >
-                          {opt.label}
+                          {h}
                         </button>
                       ))}
                     </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#8f98a8] block">Кто принял / оплатил</label>
-                    <input
-                      type="text"
-                      value={holderInput}
-                      onChange={(e) => setHolderInput(e.target.value)}
-                      placeholder="Имя или @username"
-                      className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2 rounded-xl outline-none"
-                    />
-                  </div>
+                  )}
+                  <input
+                    type="text"
+                    value={holderInput}
+                    onChange={(e) => setHolderInput(e.target.value)}
+                    placeholder="Имя или @username (подставится сам)"
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2 rounded-xl outline-none"
+                  />
                 </div>
-
-                {knownHolders.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                    {knownHolders.map((h) => (
-                      <button
-                        key={h}
-                        type="button"
-                        onClick={() => setHolderInput(h)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] border shrink-0 cursor-pointer ${
-                          holderInput === h
-                            ? 'bg-white/15 border-white/40 text-white font-semibold'
-                            : 'bg-[#06070a] border-white/12 text-[#8f98a8]'
-                        }`}
-                      >
-                        {h}
-                      </button>
-                    ))}
-                  </div>
-                )}
 
                 <div className="space-y-1">
                   <label className="text-[11px] text-[#8f98a8] block">Комментарий</label>
@@ -1477,8 +1554,8 @@ export default function AccountingView({
                     onChange={(e) => setNoteInput(e.target.value)}
                     placeholder={
                       formType === 'expense'
-                        ? 'Например: доставка, упаковка'
-                        : 'Например: встреча, оплата налом'
+                        ? 'Например: СДЭК, пакеты'
+                        : 'По желанию'
                     }
                     className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2 rounded-xl outline-none"
                   />
@@ -1501,7 +1578,7 @@ export default function AccountingView({
                   disabled={isSubmitting}
                   className="flex-1 py-3 rounded-xl chrome-btn text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Сохранение...' : 'Сохранить операцию'}
+                  {isSubmitting ? 'Сохранение...' : 'Сохранить'}
                 </button>
               </div>
             </form>
