@@ -190,7 +190,7 @@
 }
 
 .anim-tab-in {
-  animation: oxidTabIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: oxidTabIn 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .anim-toast-in {

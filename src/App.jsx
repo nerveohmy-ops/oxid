@@ -893,6 +893,7 @@ export default function App() {
             <AccountingView
               products={products}
               dbConfigured={dbConfigured}
+              onSaveProduct={handleSaveProduct}
               onProductsUpdated={(nextProducts) => {
                 setProducts(nextProducts);
                 store.saveProducts(nextProducts);
