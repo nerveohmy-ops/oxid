@@ -8,10 +8,12 @@ import {
   getTursoDb,
   formatTursoError,
   sanitizeImagesArray,
+  mapProductRow,
   buildProductStatement,
   buildInfoStatement,
   recordAuditLog
 } from '../lib/turso.js';
+import { fetchChannelProductsToImport } from '../lib/channelImport.js';
 
 const TG_USERNAME_RE = /^[a-zA-Z0-9_]{5,32}$/;
 const MAX_BACKUP_PRODUCTS = 500;
@@ -103,6 +105,23 @@ function validateProductPayload(p) {
     variants = cleaned.length ? Array.from(new Set(cleaned)) : ['Стандарт'];
   }
 
+  let unavailableVariants = [];
+  if (p.unavailableVariants !== undefined) {
+    if (!Array.isArray(p.unavailableVariants)) return { error: 'unavailableVariants must be an array' };
+    if (p.unavailableVariants.length > 30) return { error: 'Too many unavailableVariants (max 30)' };
+    for (const rawVar of p.unavailableVariants) {
+      if (typeof rawVar !== 'string' && typeof rawVar !== 'number') {
+        return { error: 'Invalid unavailableVariant entry' };
+      }
+      const s = String(rawVar).trim();
+      if (s.length > 40) return { error: 'Variant label too long (max 40)' };
+      if (s && variants.includes(s)) unavailableVariants.push(s);
+    }
+    unavailableVariants = Array.from(new Set(unavailableVariants));
+  }
+
+  const badge = p.badge === 'hit' || p.badge === 'new' ? p.badge : '';
+
   let details = [];
   if (p.details !== undefined) {
     if (!Array.isArray(p.details)) return { error: 'details must be an array' };
@@ -137,6 +156,8 @@ function validateProductPayload(p) {
       price: Math.round(price),
       oldPrice,
       variants,
+      unavailableVariants,
+      badge,
       images,
       description: descCheck.value,
       details,
@@ -453,6 +474,36 @@ export default async function handler(req, res) {
         });
 
         return res.status(200).json({ ok: true });
+      }
+
+      case 'import_channel': {
+        const existingRes = await db.execute(`SELECT id, name FROM products LIMIT 1000`);
+        const existingProducts = existingRes.rows.map((r) => ({ id: r.id, name: r.name }));
+        const { imported, skippedCount } = await fetchChannelProductsToImport(existingProducts);
+
+        const CHUNK_SIZE = 10;
+        for (let i = 0; i < imported.length; i += CHUNK_SIZE) {
+          const chunk = imported.slice(i, i + CHUNK_SIZE);
+          const stmts = chunk.map((p) => buildProductStatement(p, { ignoreConflict: true }));
+          if (stmts.length > 0) {
+            await db.batch(stmts, 'write');
+          }
+        }
+
+        const freshRes = await db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`);
+
+        await recordAuditLog(db, {
+          actor,
+          action: 'import_channel',
+          details: { importedCount: imported.length, skippedCount }
+        });
+
+        return res.status(200).json({
+          ok: true,
+          importedCount: imported.length,
+          skippedCount,
+          products: freshRes.rows.map(mapProductRow)
+        });
       }
 
       default:

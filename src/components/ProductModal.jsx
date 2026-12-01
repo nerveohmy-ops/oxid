@@ -11,7 +11,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ZoomIn,
-  MapPin
+  MapPin,
+  Share2
 } from 'lucide-react';
 import { haptic, openManagerChat, registerBackHandler } from '../utils/telegram';
 import { formatPrice } from '../utils/store';
@@ -27,13 +28,20 @@ export default function ProductModal({
 }) {
   const variantsList =
     product?.variants && product.variants.length > 0 ? product.variants : ['Стандарт'];
+  const unavailableSet = new Set(
+    Array.isArray(product?.unavailableVariants) ? product.unavailableVariants : []
+  );
+  const firstAvailable = variantsList.find((v) => !unavailableSet.has(v)) || variantsList[0];
+
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [selectedVariant, setSelectedVariant] = useState(variantsList[0]);
+  const [selectedVariant, setSelectedVariant] = useState(firstAvailable);
   const [quantity, setQuantity] = useState(1);
   const [addedAnimation, setAddedAnimation] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
   const [brokenImages, setBrokenImages] = useState({});
   const [zoomOpen, setZoomOpen] = useState(false);
   const addTimerRef = useRef(null);
+  const shareTimerRef = useRef(null);
   const touchStartXRef = useRef(null);
 
   const images = product?.images || [];
@@ -52,10 +60,16 @@ export default function ProductModal({
     if (!product) return;
     const nextVariants =
       product.variants && product.variants.length > 0 ? product.variants : ['Стандарт'];
+    const nextUnavailable = new Set(
+      Array.isArray(product.unavailableVariants) ? product.unavailableVariants : []
+    );
+    const nextDefault = nextVariants.find((v) => !nextUnavailable.has(v)) || nextVariants[0];
+
     setActiveImageIndex(0);
-    setSelectedVariant(nextVariants[0]);
+    setSelectedVariant(nextDefault);
     setQuantity(1);
     setAddedAnimation(false);
+    setCopiedShare(false);
     setBrokenImages({});
     setZoomOpen(false);
   }, [product?.id]);
@@ -87,6 +101,7 @@ export default function ProductModal({
   useEffect(() => {
     return () => {
       if (addTimerRef.current) clearTimeout(addTimerRef.current);
+      if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
     };
   }, []);
 
@@ -94,8 +109,11 @@ export default function ProductModal({
 
   const currentImg = images[activeImageIndex];
   const isInStock = product.availability === 'in_stock';
+  const allVariantsOut = variantsList.every((v) => unavailableSet.has(v));
+  const selectedUnavailable = unavailableSet.has(selectedVariant);
   const categoryName = getCategoryName(product.category);
   const cleanManager = (managerUsername || 'shaamaannn').replace(/^@+/, '').trim() || 'shaamaannn';
+  const badge = product.badge === 'hit' || product.badge === 'new' ? product.badge : '';
 
   const priceNum = Number(product.price) || 0;
   const oldPriceNum = Number(product.oldPrice) || 0;
@@ -119,7 +137,19 @@ export default function ProductModal({
     }
   };
 
+  const handleShare = () => {
+    haptic.light();
+    const shareUrl = `${window.location.origin}/?p=${encodeURIComponent(product.id)}`;
+    try {
+      navigator.clipboard?.writeText(shareUrl)?.catch?.(() => {});
+    } catch {}
+    setCopiedShare(true);
+    if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
+    shareTimerRef.current = setTimeout(() => setCopiedShare(false), 1800);
+  };
+
   const handleAddToCart = () => {
+    if (allVariantsOut || selectedUnavailable) return;
     haptic.medium();
     onAddToCart(product, selectedVariant, quantity);
     setAddedAnimation(true);
@@ -154,6 +184,22 @@ export default function ProductModal({
           </span>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleShare}
+              aria-label="Поделиться ссылкой"
+              title="Скопировать ссылку на товар"
+              className="h-8 px-2.5 rounded-xl bg-[#0c0e14] border border-white/12 flex items-center justify-center gap-1.5 text-[#8f98a8] hover:text-white hover:border-white/35 transition-colors cursor-pointer text-[11px]"
+            >
+              {copiedShare ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">Ссылка</span>
+                </>
+              ) : (
+                <Share2 className="w-3.5 h-3.5" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -265,7 +311,7 @@ export default function ProductModal({
                         : 'border-white/10 opacity-60 hover:opacity-100'
                     }`}
                   >
-                    <img src={img} alt="" className="w-full h-full object-contain p-1" />
+                    <img src={img} alt="" className="w-full h-full object-cover" />
                   </button>
                 ))}
               </div>
@@ -278,14 +324,35 @@ export default function ProductModal({
               <span className="px-2.5 py-1 rounded-md bg-[#06070a] border border-white/15 text-[11px] font-medium text-[#e2e8f0] inline-flex items-center gap-1.5">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    isInStock ? 'bg-emerald-400' : 'bg-amber-300'
+                    allVariantsOut
+                      ? 'bg-red-400'
+                      : isInStock
+                      ? 'bg-emerald-400'
+                      : 'bg-amber-300'
                   }`}
                 />
-                <span>{isInStock ? 'В наличии' : 'Под заказ'}</span>
+                <span>
+                  {allVariantsOut
+                    ? 'Вкусы закончились'
+                    : isInStock
+                    ? 'В наличии'
+                    : 'Под заказ'}
+                </span>
               </span>
 
+              {badge === 'hit' && (
+                <span className="px-2.5 py-1 rounded-md bg-white text-black text-[11px] font-extrabold uppercase tracking-wider">
+                  ХИТ
+                </span>
+              )}
+              {badge === 'new' && (
+                <span className="px-2.5 py-1 rounded-md bg-[#1e293b] border border-white/25 text-white text-[11px] font-bold uppercase tracking-wider">
+                  NEW
+                </span>
+              )}
+
               {hasDiscount && discountPercent >= 1 && (
-                <span className="px-2.5 py-1 rounded-md bg-white text-[#06070a] text-[11px] font-mono-num font-bold">
+                <span className="px-2.5 py-1 rounded-md bg-white text-[#06070a] text-[11px] tabular-nums font-bold">
                   -{discountPercent}%
                 </span>
               )}
@@ -315,19 +382,24 @@ export default function ProductModal({
               </span>
               <div className="flex flex-wrap gap-2">
                 {variantsList.map((variant) => {
-                  const isActive = selectedVariant === variant;
+                  const isUnavailable = unavailableSet.has(variant);
+                  const isActive = !isUnavailable && selectedVariant === variant;
                   return (
                     <button
                       key={variant}
                       type="button"
+                      disabled={isUnavailable}
                       onClick={() => {
+                        if (isUnavailable) return;
                         haptic.select();
                         setSelectedVariant(variant);
                       }}
-                      className={`px-3.5 py-2 rounded-xl text-xs border transition-all cursor-pointer ${
-                        isActive
-                          ? 'chrome-btn font-semibold border-white'
-                          : 'bg-[#06070a] text-[#cbd5e1] border-white/12 hover:border-white/35'
+                      className={`px-3.5 py-2 rounded-xl text-xs border transition-all ${
+                        isUnavailable
+                          ? 'bg-[#06070a] text-[#4b5563] border-white/5 line-through cursor-not-allowed opacity-60'
+                          : isActive
+                          ? 'chrome-btn font-semibold border-white cursor-pointer'
+                          : 'bg-[#06070a] text-[#cbd5e1] border-white/12 hover:border-white/35 cursor-pointer'
                       }`}
                     >
                       {variant}
@@ -337,38 +409,40 @@ export default function ProductModal({
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] uppercase tracking-wider text-[#7e8696]">
-                Количество
-              </span>
-              <div className="flex items-center border border-white/15 rounded-xl bg-[#06070a]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic.light();
-                    setQuantity((q) => Math.max(1, q - 1));
-                  }}
-                  aria-label="Уменьшить"
-                  className="w-9 h-9 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="w-8 text-center text-xs font-mono-num font-bold text-white">
-                  {quantity}
+            {!allVariantsOut && (
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11px] uppercase tracking-wider text-[#7e8696]">
+                  Количество
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptic.light();
-                    setQuantity((q) => Math.min(99, q + 1));
-                  }}
-                  aria-label="Увеличить"
-                  className="w-9 h-9 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center border border-white/15 rounded-xl bg-[#06070a]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic.light();
+                      setQuantity((q) => Math.max(1, q - 1));
+                    }}
+                    aria-label="Уменьшить"
+                    className="w-9 h-9 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="w-8 text-center text-xs tabular-nums font-bold text-white">
+                    {quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptic.light();
+                      setQuantity((q) => Math.min(99, q + 1));
+                    }}
+                    aria-label="Увеличить"
+                    className="w-9 h-9 flex items-center justify-center text-[#8f98a8] hover:text-white cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {product.description && (
@@ -422,10 +496,13 @@ export default function ProductModal({
 
           <button
             type="button"
+            disabled={allVariantsOut || selectedUnavailable}
             onClick={handleAddToCart}
-            className="flex-1 py-3 px-4 rounded-xl chrome-btn text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="flex-1 py-3 px-4 rounded-xl chrome-btn text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            {addedAnimation ? (
+            {allVariantsOut ? (
+              <span>Нет в наличии</span>
+            ) : addedAnimation ? (
               <>
                 <Check className="w-4 h-4" />
                 <span>Добавлено</span>

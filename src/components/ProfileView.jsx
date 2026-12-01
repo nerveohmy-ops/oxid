@@ -7,9 +7,10 @@ import {
   Shield,
   Plus,
   ExternalLink,
-  MapPin
+  MapPin,
+  Send
 } from 'lucide-react';
-import { getTelegramUser, haptic, openManagerChat } from '../utils/telegram';
+import { getTelegramUser, haptic, openManagerChat, openTelegramLink } from '../utils/telegram';
 import { ROLES, getRoleLabel, isLocalDevEnvironment, canManageCatalog } from '../utils/roles';
 
 export default function ProfileView({
@@ -84,28 +85,52 @@ export default function ProfileView({
         </div>
       </div>
 
-      {/* Direct Manager Link */}
-      <button
-        type="button"
-        onClick={() => {
-          haptic.medium();
-          openManagerChat(managerUsername);
-        }}
-        className="w-full p-4 steel-panel hover:border-white/35 rounded-2xl flex items-center justify-between text-xs text-[#94a3b8] hover:text-white transition-colors cursor-pointer"
-      >
-        <div className="flex items-center gap-3 text-left">
-          <div className="w-9 h-9 rounded-xl bg-[#06070a] border border-white/12 flex items-center justify-center shrink-0">
-            <MessageCircle className="w-4 h-4 text-white" />
+      {/* Direct Manager & Channel Links */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            haptic.medium();
+            openManagerChat(managerUsername);
+          }}
+          className="w-full p-4 steel-panel hover:border-white/35 rounded-2xl flex items-center justify-between text-xs text-[#94a3b8] hover:text-white transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3 text-left min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#06070a] border border-white/12 flex items-center justify-center shrink-0">
+              <MessageCircle className="w-4 h-4 text-white" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-semibold text-white truncate">Написать менеджеру</p>
+              <p className="text-[11px] text-[#7e8696] mt-0.5 truncate">
+                Заказы и наличие · @{managerUsername}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="font-semibold text-white">Написать менеджеру</p>
-            <p className="text-[11px] text-[#7e8696] mt-0.5">
-              Наличие, бронь и встреча · @{managerUsername}
-            </p>
+          <ExternalLink className="w-4 h-4 text-[#7e8696] shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            haptic.medium();
+            openTelegramLink('https://t.me/oxidvapeshop');
+          }}
+          className="w-full p-4 steel-panel hover:border-white/35 rounded-2xl flex items-center justify-between text-xs text-[#94a3b8] hover:text-white transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3 text-left min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#06070a] border border-white/12 flex items-center justify-center shrink-0">
+              <Send className="w-4 h-4 text-white" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-semibold text-white truncate">Наш Telegram-канал</p>
+              <p className="text-[11px] text-[#7e8696] mt-0.5 truncate">
+                Новинки и поступления · @oxidvapeshop
+              </p>
+            </div>
           </div>
-        </div>
-        <ExternalLink className="w-4 h-4 text-[#7e8696] shrink-0" />
-      </button>
+          <ExternalLink className="w-4 h-4 text-[#7e8696] shrink-0" />
+        </button>
+      </div>
 
       {/* Dynamic Info Blocks */}
       {(infoItems.length > 0 || isAdmin) && (

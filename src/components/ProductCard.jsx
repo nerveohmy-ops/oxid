@@ -27,7 +27,11 @@ function ProductCard({
     Array.isArray(product.variants) && product.variants.length > 0
       ? product.variants
       : ['Стандарт'];
-  const defaultVariant = variants[0];
+  const unavailableSet = new Set(
+    Array.isArray(product.unavailableVariants) ? product.unavailableVariants : []
+  );
+  const firstAvailableVariant = variants.find((v) => !unavailableSet.has(v)) || null;
+  const allVariantsOut = variants.length > 0 && !firstAvailableVariant;
 
   const priceNum = Number(product.price) || 0;
   const oldPriceNum = Number(product.oldPrice) || 0;
@@ -35,11 +39,17 @@ function ProductCard({
   const discountPercent = hasDiscount
     ? Math.round(((oldPriceNum - priceNum) / oldPriceNum) * 100)
     : 0;
+  const badge = product.badge === 'hit' || product.badge === 'new' ? product.badge : '';
 
   const handleQuickAdd = (e) => {
     e.stopPropagation();
+    if (allVariantsOut) {
+      haptic.light();
+      onSelectProduct(product);
+      return;
+    }
     haptic.medium();
-    onQuickAddToCart(product, defaultVariant);
+    onQuickAddToCart(product, firstAvailableVariant || variants[0]);
     setJustAdded(true);
     if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
     addedTimerRef.current = setTimeout(() => setJustAdded(false), 1200);
@@ -82,16 +92,32 @@ function ProductCard({
         {/* Subtle bottom fade into card body */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#0c0e14]/90 via-[#0c0e14]/25 to-transparent" />
 
-        {/* Top-left Status & Discount */}
-        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+        {/* Top-left Status, Badge & Discount */}
+        <div className="absolute top-2.5 left-2.5 right-11 flex flex-wrap items-center gap-1">
           <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-medium text-white inline-flex items-center gap-1.5">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                isInStock ? 'bg-emerald-400' : 'bg-amber-300'
+                allVariantsOut
+                  ? 'bg-red-400'
+                  : isInStock
+                  ? 'bg-emerald-400'
+                  : 'bg-amber-300'
               }`}
             />
-            <span>{isInStock ? 'В наличии' : 'Под заказ'}</span>
+            <span>
+              {allVariantsOut ? 'Нет вкусов' : isInStock ? 'В наличии' : 'Под заказ'}
+            </span>
           </span>
+          {badge === 'hit' && (
+            <span className="px-2 py-0.5 rounded-full bg-white text-black text-[9px] font-extrabold uppercase tracking-wider">
+              ХИТ
+            </span>
+          )}
+          {badge === 'new' && (
+            <span className="px-2 py-0.5 rounded-full bg-[#1e293b]/90 border border-white/25 text-white text-[9px] font-bold uppercase tracking-wider">
+              NEW
+            </span>
+          )}
           {hasDiscount && discountPercent >= 1 && (
             <span className="px-2 py-0.5 rounded-full bg-white text-black text-[10px] font-bold tabular-nums">
               -{discountPercent}%
@@ -156,9 +182,11 @@ function ProductCard({
           <button
             type="button"
             onClick={handleQuickAdd}
-            aria-label="Добавить в корзину"
+            aria-label={allVariantsOut ? 'Открыть карточку' : 'Добавить в корзину'}
             className={`w-8 h-8 rounded-xl shrink-0 flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
-              justAdded
+              allVariantsOut
+                ? 'bg-[#151923] border border-white/15 text-[#7e8696]'
+                : justAdded
                 ? 'bg-emerald-400 text-black'
                 : 'chrome-btn'
             }`}

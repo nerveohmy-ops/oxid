@@ -4,6 +4,7 @@ import { store, reconcileCartWithProducts } from './utils/store';
 import { SEED_PRODUCTS } from './data/seedProducts';
 import { fetchCatalogBootstrap, sendAdminAction } from './utils/api';
 import {
+  tg,
   initTelegramApp,
   getTelegramUser,
   setClosingConfirmation,
@@ -25,8 +26,10 @@ import ProfileView from './components/ProfileView';
 import AdminPanel from './components/AdminPanel';
 import BottomNav from './components/BottomNav';
 import Footer from './components/Footer';
+import AgeGateModal from './components/AgeGateModal';
 
 const CATALOG_PAGE_SIZE = 24;
+const AGE_VERIFIED_KEY = 'oxid_age_verified_v1';
 
 const sameProductSnapshot = (a, b) => {
   if (!a || !b) return false;
@@ -36,10 +39,12 @@ const sameProductSnapshot = (a, b) => {
     (a.brand || '') === (b.brand || '') &&
     a.category === b.category &&
     (a.availability || 'in_stock') === (b.availability || 'in_stock') &&
+    (a.badge || '') === (b.badge || '') &&
     Number(a.price) === Number(b.price) &&
     (a.oldPrice ?? null) === (b.oldPrice ?? null) &&
     (a.description || '') === (b.description || '') &&
     JSON.stringify(a.variants || []) === JSON.stringify(b.variants || []) &&
+    JSON.stringify(a.unavailableVariants || []) === JSON.stringify(b.unavailableVariants || []) &&
     JSON.stringify(a.images || []) === JSON.stringify(b.images || [])
   );
 };
@@ -100,6 +105,14 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false);
   const [cartToast, setCartToast] = useState(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [ageVerified, setAgeVerified] = useState(() => {
+    try {
+      return localStorage.getItem(AGE_VERIFIED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const deepLinkHandledRef = useRef(false);
 
   useEffect(() => {
     const onScroll = () => {
@@ -110,6 +123,35 @@ export default function App() {
     onScroll();
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  useEffect(() => {
+    if (deepLinkHandledRef.current || products.length === 0) return;
+    let targetId = '';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qId = params.get('p');
+      if (qId) targetId = qId.trim();
+    } catch {}
+    if (!targetId) {
+      const startParam = String(tg?.initDataUnsafe?.start_param || '').trim();
+      if (startParam.startsWith('p_')) {
+        targetId = startParam.slice(2);
+      } else if (startParam) {
+        targetId = startParam;
+      }
+    }
+    if (!targetId) {
+      deepLinkHandledRef.current = true;
+      return;
+    }
+    const found = products.find((p) => p.id === targetId);
+    if (found) {
+      deepLinkHandledRef.current = true;
+      setSelectedProduct(found);
+    } else if (bootstrapDone) {
+      deepLinkHandledRef.current = true;
+    }
+  }, [products, bootstrapDone]);
 
   const catalogRef = useRef(null);
   const loadMoreRef = useRef(null);
@@ -578,6 +620,26 @@ export default function App() {
       }
     });
 
+  const handleImportChannel = async () => {
+    if (!dbConfigured) {
+      return { ok: false, error: 'База Turso не подключена' };
+    }
+    try {
+      setSyncError('');
+      const res = await sendAdminAction('import_channel', {});
+      if (Array.isArray(res?.products)) {
+        setProducts(res.products);
+      } else {
+        await syncCatalogFromServer(true);
+      }
+      return res;
+    } catch (err) {
+      const message = err.message || 'Ошибка импорта из канала';
+      setSyncError(message);
+      return { ok: false, error: message };
+    }
+  };
+
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
@@ -823,6 +885,7 @@ export default function App() {
             products={products}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}
+            onImportChannel={handleImportChannel}
             infoItems={infoItems}
             onSaveInfoItem={handleSaveInfoItem}
             onDeleteInfoItem={handleDeleteInfoItem}
@@ -930,6 +993,17 @@ export default function App() {
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}
       />
+
+      {!ageVerified && (
+        <AgeGateModal
+          onConfirm={() => {
+            try {
+              localStorage.setItem(AGE_VERIFIED_KEY, '1');
+            } catch {}
+            setAgeVerified(true);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
   Pencil,
@@ -12,7 +12,10 @@ import {
   Download,
   RefreshCw,
   Search,
-  Copy
+  Copy,
+  ArrowUp,
+  Sparkles,
+  CloudDownload
 } from 'lucide-react';
 import { CATEGORIES, DEFAULT_VARIANTS, getCategoryName } from '../data/products';
 import { compressImageFile, formatPrice } from '../utils/store';
@@ -24,19 +27,28 @@ const EMPTY_PRODUCT_FORM = {
   brand: '',
   category: 'liquids',
   availability: 'in_stock',
+  badge: '',
   price: '',
   oldPrice: '',
   variants: ['20 мг'],
   customVariantsInput: '',
+  unavailableVariants: [],
   images: [],
   description: '',
   detailsText: ''
 };
 
+const BADGE_CYCLE = [
+  { id: '', label: 'Без метки' },
+  { id: 'hit', label: 'ХИТ' },
+  { id: 'new', label: 'NEW' }
+];
+
 export default function AdminPanel({
   products,
   onSaveProduct,
   onDeleteProduct,
+  onImportChannel,
   infoItems,
   onSaveInfoItem,
   onDeleteInfoItem,
@@ -61,8 +73,11 @@ export default function AdminPanel({
   const [productError, setProductError] = useState('');
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
-  const [togglingProductId, setTogglingProductId] = useState(null);
+  const [busyProductId, setBusyProductId] = useState(null);
   const [confirmDeleteProductId, setConfirmDeleteProductId] = useState(null);
+
+  const [isImportingChannel, setIsImportingChannel] = useState(false);
+  const [channelImportNotice, setChannelImportNotice] = useState('');
 
   const [editingInfo, setEditingInfo] = useState(null);
   const [infoTitle, setInfoTitle] = useState('');
@@ -101,6 +116,15 @@ export default function AdminPanel({
     };
   }, [Boolean(editingProduct)]);
 
+  const combinedEditorVariants = useMemo(() => {
+    if (!editingProduct) return [];
+    const customList = editingProduct.customVariantsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return Array.from(new Set([...editingProduct.variants, ...customList])).slice(0, 30);
+  }, [editingProduct]);
+
   const buildFormFromProduct = (p, { asCopy = false } = {}) => {
     const standardSet = new Set(DEFAULT_VARIANTS);
     const list = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : ['Стандарт'];
@@ -113,10 +137,12 @@ export default function AdminPanel({
       brand: p.brand || '',
       category: p.category || 'liquids',
       availability: p.availability || 'in_stock',
-      price: String(p.price || ''),
+      badge: p.badge === 'hit' || p.badge === 'new' ? p.badge : '',
+      price: String(p.price ?? ''),
       oldPrice: p.oldPrice ? String(p.oldPrice) : '',
       variants: selectedDefaults,
       customVariantsInput: customVars.join(', '),
+      unavailableVariants: Array.isArray(p.unavailableVariants) ? p.unavailableVariants : [],
       images: Array.isArray(p.images) ? p.images : [],
       description: p.description || '',
       detailsText: (p.details || []).join('\n')
@@ -145,24 +171,88 @@ export default function AdminPanel({
   };
 
   const handleQuickToggleAvailability = async (p) => {
-    if (togglingProductId) return;
+    if (busyProductId) return;
     haptic.select();
     const nextAvailability = p.availability === 'in_stock' ? 'pre_order' : 'in_stock';
-    setTogglingProductId(p.id);
+    setBusyProductId(p.id);
     await onSaveProduct({
       ...p,
       availability: nextAvailability
     });
-    setTogglingProductId(null);
+    setBusyProductId(null);
+  };
+
+  const handleQuickCycleBadge = async (p) => {
+    if (busyProductId) return;
+    haptic.select();
+    const currentIdx = Math.max(
+      0,
+      BADGE_CYCLE.findIndex((b) => b.id === (p.badge || ''))
+    );
+    const nextBadge = BADGE_CYCLE[(currentIdx + 1) % BADGE_CYCLE.length].id;
+    setBusyProductId(p.id);
+    await onSaveProduct({
+      ...p,
+      badge: nextBadge
+    });
+    setBusyProductId(null);
+  };
+
+  const handleLiftProductToTop = async (p) => {
+    if (busyProductId) return;
+    haptic.medium();
+    setBusyProductId(p.id);
+    await onSaveProduct({
+      ...p,
+      createdAt: new Date().toISOString()
+    });
+    setBusyProductId(null);
+  };
+
+  const handleChannelImportClick = async () => {
+    if (isImportingChannel || !onImportChannel) return;
+    haptic.medium();
+    setIsImportingChannel(true);
+    setChannelImportNotice('');
+    const res = await onImportChannel();
+    setIsImportingChannel(false);
+    if (res?.ok) {
+      haptic.success();
+      const importedCount = Number(res.importedCount) || 0;
+      const skippedCount = Number(res.skippedCount) || 0;
+      setChannelImportNotice(
+        importedCount > 0
+          ? `Импортировано из @oxidvapeshop: ${importedCount} шт. (пропущено уже в базе: ${skippedCount})`
+          : `Новых постов не найдено (уже в базе: ${skippedCount})`
+      );
+    } else {
+      haptic.error();
+      setChannelImportNotice(`Ошибка импорта: ${res?.error || 'не удалось загрузить канал'}`);
+    }
   };
 
   const handleToggleVariant = (variant) => {
     haptic.select();
     setEditingProduct((prev) => {
       const exists = prev.variants.includes(variant);
+      const nextVariants = exists
+        ? prev.variants.filter((v) => v !== variant)
+        : [...prev.variants, variant];
       return {
         ...prev,
-        variants: exists ? prev.variants.filter((v) => v !== variant) : [...prev.variants, variant]
+        variants: nextVariants
+      };
+    });
+  };
+
+  const handleToggleUnavailableVariant = (variant) => {
+    haptic.select();
+    setEditingProduct((prev) => {
+      const list = Array.isArray(prev.unavailableVariants) ? prev.unavailableVariants : [];
+      const exists = list.includes(variant);
+      return {
+        ...prev,
+        unavailableVariants: exists ? list.filter((v) => v !== variant) : [...list, variant]
       };
     });
   };
@@ -223,14 +313,11 @@ export default function AdminPanel({
       return;
     }
 
-    const customList = editingProduct.customVariantsInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const combinedVariants = Array.from(
-      new Set([...editingProduct.variants, ...customList])
-    ).slice(0, 30);
-    const finalVariants = combinedVariants.length > 0 ? combinedVariants : ['Стандарт'];
+    const finalVariants = combinedEditorVariants.length > 0 ? combinedEditorVariants : ['Стандарт'];
+    const validVariantSet = new Set(finalVariants);
+    const finalUnavailable = (editingProduct.unavailableVariants || []).filter((v) =>
+      validVariantSet.has(v)
+    );
 
     const details = editingProduct.detailsText
       .split('\n')
@@ -243,9 +330,11 @@ export default function AdminPanel({
       brand: editingProduct.brand.trim(),
       category: editingProduct.category,
       availability: editingProduct.availability,
+      badge: editingProduct.badge === 'hit' || editingProduct.badge === 'new' ? editingProduct.badge : '',
       price: Math.round(normalizedPrice),
-      oldPrice: oldPrice && oldPrice > price ? Math.round(oldPrice) : null,
+      oldPrice: oldPrice && oldPrice > normalizedPrice ? Math.round(oldPrice) : null,
       variants: finalVariants,
+      unavailableVariants: finalUnavailable,
       images: editingProduct.images,
       description: editingProduct.description.trim(),
       details,
@@ -365,11 +454,17 @@ export default function AdminPanel({
     }
   };
 
-  const filteredAdminProducts = products.filter((p) => {
-    const q = adminSearch.trim().toLowerCase();
-    if (!q) return true;
-    return `${p.name || ''} ${p.brand || ''} ${getCategoryName(p.category)}`.toLowerCase().includes(q);
-  });
+  const filteredAdminProducts = [...products]
+    .sort((a, b) => {
+      const da = Date.parse(a.createdAt || '');
+      const db = Date.parse(b.createdAt || '');
+      return (Number.isFinite(db) ? db : 0) - (Number.isFinite(da) ? da : 0);
+    })
+    .filter((p) => {
+      const q = adminSearch.trim().toLowerCase();
+      if (!q) return true;
+      return `${p.name || ''} ${p.brand || ''} ${getCategoryName(p.category)}`.toLowerCase().includes(q);
+    });
 
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-4 py-6 space-y-5">
@@ -379,7 +474,7 @@ export default function AdminPanel({
             Админ-панель OXID
           </h2>
           <p className="text-[11px] text-[#7e8696] mt-0.5">
-            Полный доступ к каталогу · {dbConfigured ? 'База Turso подключена' : 'Локальный режим (localStorage)'}
+            Полный доступ к каталогу · {dbConfigured ? `База Turso (${products.length} поз.)` : 'Локальный режим (localStorage)'}
           </p>
         </div>
 
@@ -468,7 +563,7 @@ export default function AdminPanel({
       {/* SECTION: PRODUCTS */}
       {section === 'products' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="relative flex-1 max-w-sm">
               <Search className="w-3.5 h-3.5 text-[#7e8696] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -480,21 +575,48 @@ export default function AdminPanel({
               />
             </div>
 
-            <button
-              type="button"
-              onClick={openNewProductForm}
-              className="px-5 py-2.5 rounded-xl chrome-btn text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Добавить позицию</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {dbConfigured && (
+                <button
+                  type="button"
+                  disabled={isImportingChannel}
+                  onClick={handleChannelImportClick}
+                  className="px-4 py-2.5 rounded-xl bg-[#0c0e14] border border-white/18 hover:border-white/40 text-xs text-white font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <CloudDownload className={`w-4 h-4 ${isImportingChannel ? 'animate-pulse' : ''}`} />
+                  <span>{isImportingChannel ? 'Импорт...' : 'Подтянуть из @oxidvapeshop'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={openNewProductForm}
+                className="px-5 py-2.5 rounded-xl chrome-btn text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Добавить позицию</span>
+              </button>
+            </div>
           </div>
+
+          {channelImportNotice && (
+            <div className="p-3 rounded-xl steel-panel text-xs text-white flex items-center justify-between gap-2">
+              <span>{channelImportNotice}</span>
+              <button
+                type="button"
+                onClick={() => setChannelImportNotice('')}
+                className="text-[#8f98a8] hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {filteredAdminProducts.length === 0 ? (
             <div className="p-10 steel-panel rounded-2xl text-center space-y-2">
               <p className="text-xs font-semibold text-white">Товаров пока нет</p>
               <p className="text-[11px] text-[#7e8696]">
-                Нажмите «Добавить позицию», чтобы наполнить каталог OXID.
+                Нажмите «Добавить позицию» или «Подтянуть из @oxidvapeshop».
               </p>
             </div>
           ) : (
@@ -502,7 +624,12 @@ export default function AdminPanel({
               {filteredAdminProducts.map((p) => {
                 const isConfirming = confirmDeleteProductId === p.id;
                 const isInStock = p.availability === 'in_stock';
-                const isToggling = togglingProductId === p.id;
+                const isBusy = busyProductId === p.id;
+                const badgeLabel =
+                  p.badge === 'hit' ? 'ХИТ' : p.badge === 'new' ? 'NEW' : 'Метка';
+                const outCount = Array.isArray(p.unavailableVariants)
+                  ? p.unavailableVariants.length
+                  : 0;
 
                 return (
                   <div
@@ -515,7 +642,7 @@ export default function AdminPanel({
                         className="w-16 h-16 rounded-lg bg-[#121620] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer"
                       >
                         {p.images?.[0] ? (
-                          <img src={p.images[0]} alt={p.name} className="w-full h-full object-contain p-1" />
+                          <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover" />
                         ) : (
                           <Package className="w-5 h-5 text-[#4b5563]" />
                         )}
@@ -530,12 +657,18 @@ export default function AdminPanel({
                               <span className="text-[#94a3b8]">{p.brand}</span>
                             </>
                           )}
+                          {outCount > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-amber-300/90">нет вкусов: {outCount}</span>
+                            </>
+                          )}
                         </div>
                         <h4 className="text-xs font-semibold text-white truncate mt-0.5">{p.name}</h4>
                         <div className="flex items-center gap-2 mt-1.5">
-                          <span className="text-xs font-mono-num font-bold text-white">{formatPrice(p.price)}</span>
+                          <span className="text-xs tabular-nums font-bold text-white">{formatPrice(p.price)}</span>
                           {p.oldPrice && (
-                            <span className="text-[10px] font-mono-num text-[#5b6475] line-through">
+                            <span className="text-[10px] tabular-nums text-[#5b6475] line-through">
                               {formatPrice(p.oldPrice)}
                             </span>
                           )}
@@ -543,24 +676,43 @@ export default function AdminPanel({
                       </div>
                     </div>
 
-                    {/* Quick Action Bar: 1-tap Status Toggle + Duplicate / Edit / Confirm Delete */}
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/8">
-                      <button
-                        type="button"
-                        disabled={isToggling}
-                        onClick={() => handleQuickToggleAvailability(p)}
-                        className="px-2.5 py-1 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/35 text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        title="Нажмите, чтобы переключить наличие"
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            isInStock ? 'bg-emerald-400' : 'bg-amber-300'
+                    {/* Quick Action Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleQuickToggleAvailability(p)}
+                          className="px-2.5 py-1 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/35 text-[11px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          title="Переключить наличие"
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isInStock ? 'bg-emerald-400' : 'bg-amber-300'
+                            }`}
+                          />
+                          <span className={isInStock ? 'text-emerald-300' : 'text-amber-200'}>
+                            {isBusy ? '...' : isInStock ? 'В наличии' : 'Под заказ'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleQuickCycleBadge(p)}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                            p.badge === 'hit'
+                              ? 'bg-white text-black border-white'
+                              : p.badge === 'new'
+                              ? 'bg-[#1e293b] text-white border-white/30'
+                              : 'bg-[#06070a] text-[#7e8696] border-white/12 hover:text-white'
                           }`}
-                        />
-                        <span className={isInStock ? 'text-emerald-300' : 'text-amber-200'}>
-                          {isToggling ? '...' : isInStock ? 'В наличии' : 'Под заказ'}
-                        </span>
-                      </button>
+                          title="Переключить метку (Нет / ХИТ / NEW)"
+                        >
+                          <Sparkles className="w-2.5 h-2.5" />
+                          <span>{badgeLabel}</span>
+                        </button>
+                      </div>
 
                       {isConfirming ? (
                         <div className="flex items-center gap-1.5">
@@ -588,12 +740,22 @@ export default function AdminPanel({
                           </button>
                         </div>
                       ) : (
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleLiftProductToTop(p)}
+                            aria-label="Поднять вверх"
+                            title="Поднять позицию на первое место"
+                            className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openDuplicateProductForm(p)}
                             aria-label="Дублировать"
-                            title="Дублировать (новый вкус/вариант)"
+                            title="Дублировать"
                             className="w-8 h-8 rounded-lg bg-[#06070a] border border-white/12 hover:border-white/40 flex items-center justify-center text-[#94a3b8] hover:text-white cursor-pointer"
                           >
                             <Copy className="w-3.5 h-3.5" />
@@ -904,13 +1066,13 @@ export default function AdminPanel({
                     onChange={(e) =>
                       setEditingProduct((prev) => ({ ...prev, brand: e.target.value }))
                     }
-                    placeholder="VOODOO LAB, HQD, Vaporesso..."
+                    placeholder="PODONKI, WAKA, Vaporesso..."
                     className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div className="space-y-1">
                   <label className="text-[11px] text-[#8f98a8]">Категория</label>
                   <select
@@ -939,6 +1101,21 @@ export default function AdminPanel({
                   >
                     <option value="in_stock">В наличии</option>
                     <option value="pre_order">Под заказ</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] text-[#8f98a8]">Метка</label>
+                  <select
+                    value={editingProduct.badge || ''}
+                    onChange={(e) =>
+                      setEditingProduct((prev) => ({ ...prev, badge: e.target.value }))
+                    }
+                    className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3 py-2.5 rounded-xl outline-none"
+                  >
+                    <option value="">Без метки</option>
+                    <option value="hit">ХИТ</option>
+                    <option value="new">NEW</option>
                   </select>
                 </div>
               </div>
@@ -1001,10 +1178,38 @@ export default function AdminPanel({
                   onChange={(e) =>
                     setEditingProduct((prev) => ({ ...prev, customVariantsInput: e.target.value }))
                   }
-                  placeholder="Свои варианты / вкусы через запятую (напр.: Клубника-Лёд, Арбуз, 30 мл)"
+                  placeholder="Свои варианты / вкусы через запятую (напр.: Клубника-Лёд, Арбуз)"
                   className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
                 />
               </div>
+
+              {/* Per-variant out-of-stock toggles */}
+              {combinedEditorVariants.length > 0 && (
+                <div className="space-y-2 p-3 rounded-xl bg-[#06070a] border border-white/10">
+                  <label className="text-[11px] text-[#8f98a8] block">
+                    Отметить закончившиеся вкусы / варианты (клиенты не смогут выбрать):
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {combinedEditorVariants.map((v) => {
+                      const isOut = (editingProduct.unavailableVariants || []).includes(v);
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => handleToggleUnavailableVariant(v)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+                            isOut
+                              ? 'bg-red-500/15 border-red-400/50 text-red-200 line-through'
+                              : 'bg-[#0c0e14] border-white/12 text-[#cbd5e1] hover:border-white/35'
+                          }`}
+                        >
+                          {v}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Device-only Image Upload */}
               <div className="space-y-2">
@@ -1030,7 +1235,7 @@ export default function AdminPanel({
                         key={idx}
                         className="relative w-16 h-16 rounded-lg bg-[#121620] border border-white/15 overflow-hidden shrink-0"
                       >
-                        <img src={img} alt="" className="w-full h-full object-contain p-1" />
+                        <img src={img} alt="" className="w-full h-full object-cover" />
                         <button
                           type="button"
                           onClick={() => handleRemoveImage(idx)}
