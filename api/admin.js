@@ -88,6 +88,17 @@ function validateProductPayload(p) {
     oldPrice = roundedOld > roundedPrice ? roundedOld : null;
   }
 
+  let vipPrice = null;
+  if (p.vipPrice !== undefined && p.vipPrice !== null && p.vipPrice !== '') {
+    const parsedVip = Number(p.vipPrice);
+    if (!Number.isFinite(parsedVip) || parsedVip < 0 || parsedVip > 100000000) {
+      return { error: 'Invalid vipPrice' };
+    }
+    const roundedPrice = Math.round(price);
+    const roundedVip = Math.round(parsedVip);
+    vipPrice = roundedVip > 0 && roundedVip < roundedPrice ? roundedVip : null;
+  }
+
   const descCheck = validateOptionalString(p.description, 4000, 'description');
   if (descCheck.error) return descCheck;
 
@@ -179,6 +190,7 @@ function validateProductPayload(p) {
       availability,
       price: Math.round(price),
       oldPrice,
+      vipPrice,
       variants,
       unavailableVariants,
       badge,

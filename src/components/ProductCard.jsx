@@ -2,13 +2,15 @@ import React, { useState, useRef, useEffect, memo } from 'react';
 import { Heart, Check, ImageOff, Plus, Layers } from 'lucide-react';
 import { haptic } from '../utils/telegram';
 import { formatPrice } from '../utils/store';
+import { computeProductEffectiveUnitPrice } from '../../lib/referrals';
 
 function ProductCard({
   product,
   onSelectProduct,
   isFavorite,
   onToggleFavorite,
-  onQuickAddToCart
+  onQuickAddToCart,
+  confirmedLevel = 0
 }) {
   const [justAdded, setJustAdded] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -36,9 +38,20 @@ function ProductCard({
 
   const priceNum = Number(product.price) || 0;
   const oldPriceNum = Number(product.oldPrice) || 0;
-  const hasDiscount = oldPriceNum > priceNum && priceNum > 0;
+  const { unitPrice: effPriceNum, isVipPrice } = computeProductEffectiveUnitPrice(
+    product,
+    confirmedLevel
+  );
+  const displayPrice = effPriceNum > 0 ? effPriceNum : priceNum;
+  const strikePrice =
+    displayPrice > 0 && displayPrice < priceNum
+      ? priceNum
+      : oldPriceNum > priceNum && priceNum > 0
+        ? oldPriceNum
+        : 0;
+  const hasDiscount = strikePrice > displayPrice && displayPrice > 0;
   const discountPercent = hasDiscount
-    ? Math.round(((oldPriceNum - priceNum) / oldPriceNum) * 100)
+    ? Math.round(((strikePrice - displayPrice) / strikePrice) * 100)
     : 0;
   const badge = product.badge === 'hit' || product.badge === 'new' ? product.badge : '';
 
@@ -122,6 +135,11 @@ function ProductCard({
               NEW
             </span>
           )}
+          {isVipPrice && (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-400 text-black text-[9px] font-extrabold uppercase tracking-wider">
+              LVL 5
+            </span>
+          )}
           {hasDiscount && discountPercent >= 1 && (
             <span className="px-2 py-0.5 rounded-full bg-white text-black text-[10px] font-bold tabular-nums">
               -{discountPercent}%
@@ -169,16 +187,16 @@ function ProductCard({
           <div className="min-w-0 flex flex-wrap items-baseline gap-1.5">
             <span
               className={`tabular-nums leading-tight ${
-                priceNum > 0
+                displayPrice > 0
                   ? 'text-[15px] font-bold tracking-tight text-white'
                   : 'text-xs font-semibold text-[#cbd5e1]'
               }`}
             >
-              {formatPrice(priceNum)}
+              {formatPrice(displayPrice)}
             </span>
             {hasDiscount && (
               <span className="text-[11px] tabular-nums text-[#5b6475] line-through">
-                {formatPrice(oldPriceNum)}
+                {formatPrice(strikePrice)}
               </span>
             )}
           </div>

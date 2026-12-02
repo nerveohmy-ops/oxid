@@ -11,13 +11,15 @@ async function parseJsonSafe(res) {
   }
 }
 
-export async function fetchCatalogBootstrap() {
+export async function fetchCatalogBootstrap(referralId = 0) {
   try {
-    const res = await fetch('/api/catalog', {
+    const query = referralId > 0 ? `?ref=${encodeURIComponent(referralId)}` : '';
+    const res = await fetch(`/api/catalog${query}`, {
       method: 'GET',
       cache: 'no-store',
       headers: {
-        'x-telegram-init-data': getTg()?.initData || ''
+        'x-telegram-init-data': getTg()?.initData || '',
+        ...(referralId > 0 ? { 'x-referral-id': String(referralId) } : {})
       },
       signal:
         typeof AbortSignal !== 'undefined' && AbortSignal.timeout
@@ -85,6 +87,39 @@ export async function fetchAccountingData() {
 export async function sendAccountingAction(action, payload) {
   const initData = getTg()?.initData || '';
   const res = await fetch('/api/accounting', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-telegram-init-data': initData
+    },
+    body: JSON.stringify({ action, payload, initData })
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Ошибка сервера (${res.status})`);
+  }
+  return data;
+}
+
+export async function fetchOrdersAndReferrals() {
+  const initData = getTg()?.initData || '';
+  const res = await fetch('/api/orders', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      'x-telegram-init-data': initData
+    }
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Ошибка сервера (${res.status})`);
+  }
+  return data;
+}
+
+export async function sendOrderAction(action, payload) {
+  const initData = getTg()?.initData || '';
+  const res = await fetch('/api/orders', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

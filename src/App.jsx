@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { Plus, MessageCircle, SearchX, Package, AlertCircle, X, ShoppingBag, Check, ArrowUp } from 'lucide-react';
 import { store, reconcileCartWithProducts } from './utils/store';
 import { SEED_PRODUCTS } from './data/seedProducts';
-import { fetchCatalogBootstrap, sendAdminAction } from './utils/api';
+import { fetchCatalogBootstrap, sendAdminAction, sendOrderAction } from './utils/api';
+import { parseReferralStartParam } from '../lib/referrals';
 import {
   tg,
   initTelegramApp,
@@ -31,6 +32,27 @@ import AgeGateModal from './components/AgeGateModal';
 
 const CATALOG_PAGE_SIZE = 24;
 const AGE_VERIFIED_KEY = 'oxid_age_verified_v1';
+const REF_PARENT_STORAGE_KEY = 'oxid_ref_parent_v1';
+
+function detectIncomingReferralId() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = parseReferralStartParam(params.get('ref') || '');
+    if (fromQuery > 0) {
+      localStorage.setItem(REF_PARENT_STORAGE_KEY, String(fromQuery));
+      return fromQuery;
+    }
+    const startParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param || '';
+    const fromStart = parseReferralStartParam(startParam);
+    if (fromStart > 0) {
+      localStorage.setItem(REF_PARENT_STORAGE_KEY, String(fromStart));
+      return fromStart;
+    }
+    return parseReferralStartParam(localStorage.getItem(REF_PARENT_STORAGE_KEY) || '');
+  } catch {
+    return 0;
+  }
+}
 
 const sameProductSnapshot = (a, b) => {
   if (!a || !b) return false;
@@ -88,6 +110,7 @@ export default function App() {
 
   const [devRoleOverride, setDevRoleOverride] = useState(null);
   const [serverRole, setServerRole] = useState(null);
+  const [viewerProfile, setViewerProfile] = useState(null);
   const [adminRequestedSection, setAdminRequestedSection] = useState('');
   const tgUser = getTelegramUser(devRoleOverride);
   const role = resolveUserRole(tgUser, devRoleOverride, serverRole);
@@ -169,7 +192,8 @@ export default function App() {
     lastSyncRef.current = now;
 
     setIsRefreshing(true);
-    const data = await fetchCatalogBootstrap();
+    const incomingRefId = detectIncomingReferralId();
+    const data = await fetchCatalogBootstrap(incomingRefId);
     setIsRefreshing(false);
     setBootstrapDone(true);
 
@@ -178,6 +202,7 @@ export default function App() {
       return;
     }
 
+    if (data?.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
     if (!data?.configured) return;
 
     setDbConfigured(true);
@@ -189,6 +214,7 @@ export default function App() {
 
     setDbError('');
     setServerRole(data.role ?? null);
+    setViewerProfile(data.viewerProfile ?? null);
     const serverProducts = data.products || [];
     setProducts(serverProducts);
     setInfoItems(data.infoItems || []);
@@ -459,6 +485,28 @@ export default function App() {
   useEffect(() => {
     setVisibleCount(CATALOG_PAGE_SIZE);
   }, [activeCategory, activeBrand, availabilityFilter, searchQuery, sortBy, minPrice, maxPrice]);
+
+  const confirmedLevel = Number(viewerProfile?.confirmedLevel) || 0;
+
+  const handleCreateOrder = useCallback(
+    async (cartItems, comment = '') => {
+      if (!dbConfigured || !tg?.initData) return null;
+      const res = await sendOrderAction('create_order', {
+        items: cartItems.map((i) => ({
+          productId: i.product.id,
+          variant: i.variant,
+          quantity: i.quantity
+        })),
+        comment,
+        referralId: detectIncomingReferralId() || ''
+      });
+      if (res?.viewerProfile) {
+        setViewerProfile(res.viewerProfile);
+      }
+      return res;
+    },
+    [dbConfigured]
+  );
 
   const visibleProducts = useMemo(
     () => filteredProducts.slice(0, visibleCount),
@@ -834,6 +882,7 @@ export default function App() {
                         isFavorite={favoriteSet.has(product.id)}
                         onToggleFavorite={handleToggleFavorite}
                         onQuickAddToCart={handleQuickAddCard}
+                        confirmedLevel={confirmedLevel}
                       />
                     ))}
                   </div>
@@ -878,6 +927,7 @@ export default function App() {
               role={role}
               infoItems={infoItems}
               settings={settings}
+              viewerProfile={viewerProfile}
               devRoleOverride={devRoleOverride}
               onChangeDevRole={setDevRoleOverride}
               onOpenAdminPanel={() => {
@@ -1026,6 +1076,7 @@ export default function App() {
           isFavorite={favorites.includes(selectedProduct.id)}
           onToggleFavorite={handleToggleFavorite}
           managerUsername={managerUsername}
+          confirmedLevel={confirmedLevel}
         />
       )}
 
@@ -1036,6 +1087,8 @@ export default function App() {
         cartNotice={cartNotice}
         onDismissCartNotice={() => setCartNotice('')}
         settings={settings}
+        confirmedLevel={confirmedLevel}
+        onCreateOrder={handleCreateOrder}
         onUpdateQuantity={handleUpdateCartQuantity}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}

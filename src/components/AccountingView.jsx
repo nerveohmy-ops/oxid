@@ -566,6 +566,20 @@ export default function AccountingView({
     });
   };
 
+  const handleSetOneToAllAvailable = (p) => {
+    haptic.select();
+    const unavailSet = new Set(Array.isArray(p.unavailableVariants) ? p.unavailableVariants : []);
+    setInlineVariantStock((prev) => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(prev)) {
+        if (!unavailSet.has(k)) {
+          next[k] = { ...v, qty: '1' };
+        }
+      }
+      return next;
+    });
+  };
+
   const handleSaveInlineStock = async (p) => {
     const cost = Math.max(0, Math.round(Number(inlineCostInput) || 0));
     const fallbackQty = Math.max(0, Math.round(Number(inlineQtyInput) || 0));
@@ -1305,6 +1319,14 @@ export default function AccountingView({
                           className="h-[34px] px-3 rounded-xl bg-white/10 border border-white/20 hover:border-white/40 text-[11px] font-semibold text-white shrink-0 cursor-pointer"
                         >
                           Всем вкусам
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSetOneToAllAvailable(p)}
+                          className="h-[34px] px-2.5 rounded-xl bg-[#06070a] border border-white/15 hover:border-white/40 text-[11px] text-[#cbd5e1] shrink-0 cursor-pointer"
+                          title="Поставить 1 шт всем вкусам в наличии"
+                        >
+                          По 1 шт
                         </button>
                       </div>
 

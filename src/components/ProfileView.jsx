@@ -8,21 +8,30 @@ import {
   Plus,
   ExternalLink,
   MapPin,
-  Send
+  Send,
+  Award,
+  Copy,
+  Check,
+  Share2,
+  Users,
+  ShoppingBag
 } from 'lucide-react';
 import { getTelegramUser, haptic, openManagerChat, openTelegramLink } from '../utils/telegram';
 import { ROLES, getRoleLabel, isLocalDevEnvironment, canManageCatalog } from '../utils/roles';
+import { REFERRAL_LEVELS, MIN_REFERRAL_ORDER_AMOUNT } from '../../lib/referrals';
 
 export default function ProfileView({
   role,
   infoItems = [],
   settings = {},
+  viewerProfile = null,
   devRoleOverride = null,
   onChangeDevRole,
   onOpenAdminPanel
 }) {
   const tgUser = getTelegramUser(devRoleOverride);
   const [openInfoId, setOpenInfoId] = useState(null);
+  const [copiedRef, setCopiedRef] = useState(false);
   const isDevLocal = isLocalDevEnvironment();
   const isAdmin = canManageCatalog(role);
   const managerUsername =
@@ -30,6 +39,38 @@ export default function ProfileView({
   const meetupNote =
     settings?.meetupNote ||
     'Только личная встреча · оплата при получении или через менеджера @shaamaannn';
+  const botUsername =
+    (settings?.botUsername || 'oxidvape_bot').replace(/^@+/, '').trim() || 'oxidvape_bot';
+  const myTgId = Number(viewerProfile?.tgId || tgUser?.id || 0);
+  const referralLink = myTgId > 0 ? `https://t.me/${botUsername}?start=ref_${myTgId}` : '';
+
+  const confirmedLevel = viewerProfile?.confirmedLevel ?? 0;
+  const discountPercent = viewerProfile?.discountPercent ?? 0;
+  const qualifiedOrders = viewerProfile?.qualifiedOrders ?? 0;
+  const totalInvited = viewerProfile?.totalInvited ?? 0;
+  const eligibleLevel = viewerProfile?.eligibleLevel ?? 0;
+  const nextMin = viewerProfile?.nextLevelMinOrders ?? null;
+  const progressPct = nextMin
+    ? Math.min(100, Math.round((qualifiedOrders / nextMin) * 100))
+    : 100;
+  const myOrders = Array.isArray(viewerProfile?.myOrders) ? viewerProfile.myOrders : [];
+
+  const handleCopyRefLink = async () => {
+    if (!referralLink) return;
+    haptic.light();
+    try {
+      await navigator.clipboard?.writeText(referralLink);
+      setCopiedRef(true);
+      setTimeout(() => setCopiedRef(false), 1800);
+    } catch {}
+  };
+
+  const handleShareRefLink = () => {
+    if (!referralLink) return;
+    haptic.medium();
+    const shareText = encodeURIComponent('Залетай в OXID по моей ссылке — скидки и наличие 👇');
+    openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${shareText}`);
+  };
 
   return (
     <div className="max-w-3xl mx-auto px-3 sm:px-4 py-6 space-y-5">
@@ -84,6 +125,162 @@ export default function ProfileView({
           <p className="text-[#8f98a8] leading-relaxed">{meetupNote}</p>
         </div>
       </div>
+
+      {/* Referral Program & Levels */}
+      <section className="p-4 sm:p-5 steel-panel rounded-2xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#06070a] border border-white/15 flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                Уровень и рефералка
+              </h3>
+              <p className="text-[11px] text-[#8f98a8]">
+                Приглашено: <strong className="text-white">{totalInvited}</strong> · Зачтено заказов:{' '}
+                <strong className="text-white">{qualifiedOrders}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="px-3 py-1 rounded-xl chrome-btn text-xs font-bold">
+            LVL {confirmedLevel} {discountPercent > 0 ? `· -${discountPercent}%` : '· Базовый'}
+          </div>
+        </div>
+
+        {/* Progress Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-[#94a3b8]">
+            <span>
+              {nextMin
+                ? `До LVL ${confirmedLevel + 1} (${viewerProfile?.nextLevelDiscountPercent || 0}%): ${qualifiedOrders} / ${nextMin} заказов`
+                : 'Максимальный уровень LVL 5 достигнут'}
+            </span>
+            <span className="font-mono-num text-white">{progressPct}%</span>
+          </div>
+          <div className="h-2 rounded-full bg-[#06070a] border border-white/10 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-[#cbd5e1] to-white transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          {eligibleLevel > confirmedLevel && (
+            <p className="text-[11px] text-emerald-300">
+              Вы выполнили условия LVL {eligibleLevel} — уровень активируется после подтверждения администратором.
+            </p>
+          )}
+          <p className="text-[10px] text-[#7e8696]">
+            Учитываются подтверждённые заказы приглашённых друзей от {MIN_REFERRAL_ORDER_AMOUNT} ₽.
+            {confirmedLevel >= 5
+              ? ' Вам также доступны закрытые спеццены LVL 5 в каталоге.'
+              : ' На LVL 5 открываются бонусные спеццены.'}
+          </p>
+        </div>
+
+        {/* Level Roadmap Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {REFERRAL_LEVELS.filter((l) => l.level > 0).map((l) => {
+            const unlocked = confirmedLevel >= l.level;
+            return (
+              <div
+                key={l.level}
+                className={`px-2.5 py-1.5 rounded-xl border text-[10px] shrink-0 ${
+                  unlocked
+                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200 font-semibold'
+                    : 'bg-[#06070a] border-white/10 text-[#7e8696]'
+                }`}
+              >
+                LVL {l.level} ({l.minOrders} зак.) → -{l.discountPercent}%
+                {l.level === 5 ? ' + VIP' : ''}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Shareable Referral Link */}
+        {referralLink ? (
+          <div className="space-y-2 pt-1 border-t border-white/10">
+            <div className="px-3 py-2 rounded-xl bg-[#06070a] border border-white/12 text-[11px] font-mono-num text-[#cbd5e1] truncate">
+              {referralLink}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleCopyRefLink}
+                className="py-2.5 px-3 rounded-xl bg-[#06070a] border border-white/15 hover:border-white/35 text-xs text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedRef ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Скопировано</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Копировать</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleShareRefLink}
+                className="py-2.5 px-3 rounded-xl chrome-btn text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Поделиться</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-[11px] text-[#7e8696] flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5" />
+            <span>Откройте мини-апп в Telegram, чтобы получить вашу реферальную ссылку.</span>
+          </p>
+        )}
+      </section>
+
+      {/* Buyer's Recent Orders */}
+      {myOrders.length > 0 && (
+        <section className="space-y-2.5">
+          <h3 className="text-xs font-medium text-[#7e8696] uppercase tracking-wider flex items-center gap-1.5">
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>Мои заказы ({myOrders.length})</span>
+          </h3>
+          <div className="space-y-2">
+            {myOrders.slice(0, 8).map((ord) => (
+              <div key={ord.id} className="p-3.5 steel-panel rounded-2xl space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-num font-bold text-white">#{ord.id}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                      ord.status === 'completed'
+                        ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                        : ord.status === 'cancelled'
+                          ? 'bg-red-500/15 border-red-400/35 text-red-300'
+                          : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                    }`}
+                  >
+                    {ord.status === 'completed'
+                      ? 'Выдан'
+                      : ord.status === 'cancelled'
+                        ? 'Отменён'
+                        : 'Ожидает'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#94a3b8]">
+                  {(ord.items || [])
+                    .map((i) => `${i.name} (${i.variant}) × ${i.quantity}`)
+                    .join(', ')}
+                </div>
+                <div className="text-[11px] font-mono-num font-semibold text-white">
+                  {ord.totalAmount > 0 ? `${ord.totalAmount.toLocaleString('ru-RU')} ₽` : 'По запросу'}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Direct Manager & Channel Links */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -17,6 +17,7 @@ import {
 import { haptic, openManagerChat, registerBackHandler } from '../utils/telegram';
 import { formatPrice } from '../utils/store';
 import { getCategoryName } from '../data/products';
+import { computeProductEffectiveUnitPrice } from '../../lib/referrals';
 
 export default function ProductModal({
   product,
@@ -24,7 +25,8 @@ export default function ProductModal({
   onAddToCart,
   isFavorite,
   onToggleFavorite,
-  managerUsername = 'shaamaannn'
+  managerUsername = 'shaamaannn',
+  confirmedLevel = 0
 }) {
   const variantsList =
     product?.variants && product.variants.length > 0 ? product.variants : ['Стандарт'];
@@ -362,15 +364,37 @@ export default function ProductModal({
               {product.name}
             </h2>
 
-            <div className="flex items-baseline gap-2.5">
-              <span className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight text-white">
-                {formatPrice(priceNum)}
-              </span>
-              {hasDiscount && (
-                <span className="text-sm tabular-nums text-[#64748b] line-through">
-                  {formatPrice(oldPriceNum)}
-                </span>
-              )}
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              {(() => {
+                const { unitPrice: effPrice, isVipPrice } = computeProductEffectiveUnitPrice(
+                  product,
+                  confirmedLevel
+                );
+                const shownPrice = effPrice > 0 ? effPrice : priceNum;
+                const strikeVal =
+                  shownPrice > 0 && shownPrice < priceNum
+                    ? priceNum
+                    : hasDiscount
+                      ? oldPriceNum
+                      : 0;
+                return (
+                  <>
+                    <span className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight text-white">
+                      {formatPrice(shownPrice)}
+                    </span>
+                    {strikeVal > shownPrice && (
+                      <span className="text-sm tabular-nums text-[#64748b] line-through">
+                        {formatPrice(strikeVal)}
+                      </span>
+                    )}
+                    {isVipPrice && (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-400/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold uppercase">
+                        Бонус LVL 5
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
 

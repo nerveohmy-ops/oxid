@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Plus,
@@ -16,11 +16,17 @@ import {
   Copy,
   ArrowUp,
   Sparkles,
-  CloudDownload
+  CloudDownload,
+  ShoppingBag,
+  Users,
+  Award,
+  AlertTriangle
 } from 'lucide-react';
 import { CATEGORIES, DEFAULT_VARIANTS, getCategoryName } from '../data/products';
 import { compressImageFile, formatPrice } from '../utils/store';
 import { haptic, registerBackHandler } from '../utils/telegram';
+import { fetchOrdersAndReferrals, sendOrderAction } from '../utils/api';
+import { MIN_REFERRAL_ORDER_AMOUNT } from '../../lib/referrals';
 
 const EMPTY_PRODUCT_FORM = {
   id: null,
@@ -31,6 +37,7 @@ const EMPTY_PRODUCT_FORM = {
   badge: '',
   price: '',
   oldPrice: '',
+  vipPrice: '',
   costPrice: '',
   stockQty: '',
   variants: ['20 мг'],
@@ -73,10 +80,47 @@ export default function AdminPanel({
   const [section, setSection] = useState('products');
 
   useEffect(() => {
-    if (requestedSection === 'products' || requestedSection === 'info' || requestedSection === 'settings') {
+    if (
+      requestedSection === 'products' ||
+      requestedSection === 'orders' ||
+      requestedSection === 'referrals' ||
+      requestedSection === 'info' ||
+      requestedSection === 'settings'
+    ) {
       setSection(requestedSection);
     }
   }, [requestedSection]);
+
+  const [ordersData, setOrdersData] = useState([]);
+  const [referralTree, setReferralTree] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
+  const [ordersNotice, setOrdersNotice] = useState('');
+  const [busyOrderId, setBusyOrderId] = useState('');
+  const [busyRefTgId, setBusyRefTgId] = useState(0);
+  const [orderPayMethods, setOrderPayMethods] = useState({});
+  const [expandedRefParents, setExpandedRefParents] = useState({});
+
+  const loadOrdersAndReferrals = useCallback(async () => {
+    if (!dbConfigured) return;
+    setOrdersLoading(true);
+    setOrdersError('');
+    try {
+      const data = await fetchOrdersAndReferrals();
+      setOrdersData(Array.isArray(data.orders) ? data.orders : []);
+      setReferralTree(Array.isArray(data.referralTree) ? data.referralTree : []);
+    } catch (err) {
+      setOrdersError(err?.message || 'Не удалось загрузить заказы и рефералку');
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [dbConfigured]);
+
+  useEffect(() => {
+    if (dbConfigured) {
+      loadOrdersAndReferrals();
+    }
+  }, [dbConfigured, loadOrdersAndReferrals]);
   const [adminSearch, setAdminSearch] = useState('');
 
   const [editingProduct, setEditingProduct] = useState(null);
@@ -154,6 +198,7 @@ export default function AdminPanel({
       badge: p.badge === 'hit' || p.badge === 'new' ? p.badge : '',
       price: String(p.price ?? ''),
       oldPrice: p.oldPrice ? String(p.oldPrice) : '',
+      vipPrice: p.vipPrice ? String(p.vipPrice) : '',
       costPrice: p.costPrice ? String(p.costPrice) : '',
       stockQty: p.stockQty !== undefined && p.stockQty !== null && p.stockQty !== 0 ? String(p.stockQty) : '',
       variants: selectedDefaults,
@@ -317,6 +362,7 @@ export default function AdminPanel({
     const name = editingProduct.name.trim();
     const price = Number(editingProduct.price);
     const oldPrice = editingProduct.oldPrice ? Number(editingProduct.oldPrice) : null;
+    const vipPrice = editingProduct.vipPrice ? Number(editingProduct.vipPrice) : null;
 
     if (!name) {
       setProductError('Укажите название позиции.');
@@ -360,6 +406,7 @@ export default function AdminPanel({
       badge: editingProduct.badge === 'hit' || editingProduct.badge === 'new' ? editingProduct.badge : '',
       price: Math.round(normalizedPrice),
       oldPrice: oldPrice && oldPrice > normalizedPrice ? Math.round(oldPrice) : null,
+      vipPrice: vipPrice && vipPrice > 0 && vipPrice < normalizedPrice ? Math.round(vipPrice) : null,
       costPrice: Math.round(costPrice),
       stockQty: Math.round(stockQty),
       variantStock: editingProduct.id
@@ -453,6 +500,78 @@ export default function AdminPanel({
       setSettingsError(res.error || 'Ошибка сохранения настроек');
     }
   };
+
+  const handleConfirmOrderClick = async (order) => {
+    if (busyOrderId) return;
+    setOrdersError('');
+    setOrdersNotice('');
+    setBusyOrderId(order.id);
+    try {
+      const payMethod = orderPayMethods[order.id] || 'cash';
+      const data = await sendOrderAction('confirm_order', {
+        orderId: order.id,
+        paymentMethod: payMethod
+      });
+      haptic.success();
+      setOrdersData(Array.isArray(data.orders) ? data.orders : []);
+      setReferralTree(Array.isArray(data.referralTree) ? data.referralTree : []);
+      setOrdersNotice(`Заказ #${order.id} подтверждён — записан в Учёт и списан со склада.`);
+      onRefreshCatalog?.();
+    } catch (err) {
+      setOrdersError(err?.message || 'Не удалось подтвердить заказ');
+    } finally {
+      setBusyOrderId('');
+    }
+  };
+
+  const handleCancelOrderClick = async (order) => {
+    if (busyOrderId) return;
+    setOrdersError('');
+    setOrdersNotice('');
+    setBusyOrderId(order.id);
+    try {
+      const data = await sendOrderAction('cancel_order', { orderId: order.id });
+      haptic.medium();
+      setOrdersData(Array.isArray(data.orders) ? data.orders : []);
+      setReferralTree(Array.isArray(data.referralTree) ? data.referralTree : []);
+      setOrdersNotice(`Заказ #${order.id} отменён.`);
+    } catch (err) {
+      setOrdersError(err?.message || 'Не удалось отменить заказ');
+    } finally {
+      setBusyOrderId('');
+    }
+  };
+
+  const handleApproveLevelClick = async (tgId, targetLevel) => {
+    if (busyRefTgId) return;
+    setOrdersError('');
+    setOrdersNotice('');
+    setBusyRefTgId(tgId);
+    try {
+      const data = await sendOrderAction('approve_referral_level', {
+        tgId,
+        level: targetLevel
+      });
+      haptic.success();
+      setOrdersData(Array.isArray(data.orders) ? data.orders : []);
+      setReferralTree(Array.isArray(data.referralTree) ? data.referralTree : []);
+      setOrdersNotice(`Уровень пользователя ID ${tgId} обновлён на LVL ${targetLevel}.`);
+    } catch (err) {
+      setOrdersError(err?.message || 'Не удалось обновить уровень');
+    } finally {
+      setBusyRefTgId(0);
+    }
+  };
+
+  const pendingOrdersCount = useMemo(
+    () => ordersData.filter((o) => o.status === 'pending').length,
+    [ordersData]
+  );
+
+  const pendingLevelCount = useMemo(
+    () => referralTree.filter((r) => r.needsApproval).length,
+    [referralTree]
+  );
 
   const handleExportBackup = () => {
     haptic.light();
@@ -571,8 +690,20 @@ export default function AdminPanel({
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'products', label: `Товары (${products.length})`, icon: Package },
-          { id: 'info', label: `Информация (${infoItems.length})`, icon: FileText },
-          { id: 'settings', label: 'Настройки и бэкап', icon: Settings }
+          {
+            id: 'orders',
+            label: pendingOrdersCount > 0 ? `Заказы (${pendingOrdersCount})` : `Заказы (${ordersData.length})`,
+            icon: ShoppingBag,
+            highlight: pendingOrdersCount > 0
+          },
+          {
+            id: 'referrals',
+            label: pendingLevelCount > 0 ? `Рефка (+${pendingLevelCount})` : `Рефка (${referralTree.length})`,
+            icon: Users,
+            highlight: pendingLevelCount > 0
+          },
+          { id: 'info', label: `Инфо (${infoItems.length})`, icon: FileText },
+          { id: 'settings', label: 'Настройки', icon: Settings }
         ].map((tab) => {
           const Icon = tab.icon;
           const active = section === tab.id;
@@ -585,11 +716,16 @@ export default function AdminPanel({
                 setConfirmDeleteProductId(null);
                 setConfirmDeleteInfoId(null);
                 setSection(tab.id);
+                if (tab.id === 'orders' || tab.id === 'referrals') {
+                  loadOrdersAndReferrals();
+                }
               }}
-              className={`px-4 py-2 rounded-xl text-xs border flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs border flex items-center gap-1.5 transition-all cursor-pointer ${
                 active
                   ? 'chrome-btn border-white font-bold'
-                  : 'bg-[#0a0c11] text-[#8f98a8] border-white/12 hover:border-white/30 hover:text-white'
+                  : tab.highlight
+                    ? 'bg-emerald-500/15 text-emerald-200 border-emerald-400/40'
+                    : 'bg-[#0a0c11] text-[#8f98a8] border-white/12 hover:border-white/30 hover:text-white'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -823,6 +959,368 @@ export default function AdminPanel({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION: ORDERS */}
+      {section === 'orders' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-white">
+                Заказы клиентов ({ordersData.length})
+              </h3>
+              <p className="text-[11px] text-[#8f98a8]">
+                Подтверждение выдачи сразу записывает продажу в Учёт, списывает склад и засчитывает заказ от {MIN_REFERRAL_ORDER_AMOUNT} ₽ в рефералку.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={ordersLoading}
+              onClick={loadOrdersAndReferrals}
+              className="px-3 py-2 rounded-xl bg-[#0c0e14] border border-white/15 text-xs text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${ordersLoading ? 'animate-spin' : ''}`} />
+              <span>Обновить</span>
+            </button>
+          </div>
+
+          {ordersNotice && (
+            <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/30 text-xs text-emerald-200">
+              {ordersNotice}
+            </div>
+          )}
+          {ordersError && (
+            <div className="p-3 rounded-xl bg-red-500/12 border border-red-400/30 text-xs text-red-200">
+              {ordersError}
+            </div>
+          )}
+
+          {ordersData.length === 0 ? (
+            <div className="p-6 rounded-2xl steel-panel text-center text-xs text-[#7e8696]">
+              Заказов пока нет. Когда клиент нажмёт «Оформить и написать» в корзине, заказ сразу появится здесь.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {ordersData.map((ord) => {
+                const isPending = ord.status === 'pending';
+                const isBusy = busyOrderId === ord.id;
+                const payMethod = orderPayMethods[ord.id] || 'cash';
+                const buyerTag = ord.username ? `@${ord.username}` : ord.firstName || `ID ${ord.tgId}`;
+
+                return (
+                  <div key={ord.id} className="p-4 rounded-2xl steel-panel space-y-3 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono-num font-bold text-white">#{ord.id}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                              ord.status === 'completed'
+                                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                                : ord.status === 'cancelled'
+                                  ? 'bg-red-500/15 border-red-400/35 text-red-300'
+                                  : 'bg-amber-500/15 border-amber-400/35 text-amber-200'
+                            }`}
+                          >
+                            {ord.status === 'completed'
+                              ? 'Выдан'
+                              : ord.status === 'cancelled'
+                                ? 'Отменён'
+                                : 'Ожидает выдачи'}
+                          </span>
+                          <span className="text-[10px] text-[#7e8696]">
+                            {ord.createdAt ? new Date(ord.createdAt).toLocaleString('ru-RU') : ''}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#cbd5e1]">
+                          Покупатель: <strong className="text-white">{buyerTag}</strong>{' '}
+                          <span className="text-[#7e8696] font-mono-num">(id:{ord.tgId})</span>
+                          {ord.referrerId && (
+                            <span className="text-emerald-300/90 ml-2">
+                              · Пригласил:{' '}
+                              {ord.referrerUsername ? `@${ord.referrerUsername}` : `id:${ord.referrerId}`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-right">
+                        <div className="text-sm font-mono-num font-bold text-white">
+                          {ord.totalAmount > 0 ? formatPrice(ord.totalAmount) : 'По запросу'}
+                        </div>
+                        {ord.discountAmount > 0 && (
+                          <div className="text-[10px] text-emerald-300">
+                            LVL {ord.appliedLevel} (-{ord.discountPercent}%: -{formatPrice(ord.discountAmount)})
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[#06070a] border border-white/10 space-y-1">
+                      {(ord.items || []).map((item, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-[#e2e8f0] truncate">
+                            {item.name} ({item.variant}) × {item.quantity}
+                          </span>
+                          <span className="font-mono-num text-[#94a3b8] shrink-0">
+                            {item.lineTotal > 0 ? formatPrice(item.lineTotal) : 'по запросу'}
+                          </span>
+                        </div>
+                      ))}
+                      {ord.comment && (
+                        <p className="text-[10px] text-[#8f98a8] pt-1 border-t border-white/8">
+                          Комментарий: {ord.comment}
+                        </p>
+                      )}
+                    </div>
+
+                    {isPending && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-1">
+                          {[
+                            { id: 'cash', label: 'Наличные' },
+                            { id: 'transfer', label: 'Перевод' }
+                          ].map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                setOrderPayMethods((prev) => ({ ...prev, [ord.id]: m.id }))
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-[10px] border cursor-pointer ${
+                                payMethod === m.id
+                                  ? 'chrome-btn border-white font-semibold'
+                                  : 'bg-[#06070a] border-white/12 text-[#8f98a8]'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleCancelOrderClick(ord)}
+                            className="px-3 py-1.5 rounded-xl bg-red-500/15 border border-red-400/35 text-[11px] text-red-200 cursor-pointer disabled:opacity-50"
+                          >
+                            Отменить
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleConfirmOrderClick(ord)}
+                            className="px-3.5 py-1.5 rounded-xl chrome-btn text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{isBusy ? 'Сохранение...' : 'Подтвердить (в Учёт)'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION: REFERRALS TREE & APPROVAL */}
+      {section === 'referrals' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-white">
+                Рефералка и подтверждение уровней
+              </h3>
+              <p className="text-[11px] text-[#8f98a8]">
+                Родительский аккаунт → приглашённые @tg и их заказы. Порог зачёта: от {MIN_REFERRAL_ORDER_AMOUNT} ₽.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={ordersLoading}
+              onClick={loadOrdersAndReferrals}
+              className="px-3 py-2 rounded-xl bg-[#0c0e14] border border-white/15 text-xs text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${ordersLoading ? 'animate-spin' : ''}`} />
+              <span>Обновить</span>
+            </button>
+          </div>
+
+          {ordersNotice && (
+            <div className="p-3 rounded-xl bg-emerald-500/12 border border-emerald-400/30 text-xs text-emerald-200">
+              {ordersNotice}
+            </div>
+          )}
+          {ordersError && (
+            <div className="p-3 rounded-xl bg-red-500/12 border border-red-400/30 text-xs text-red-200">
+              {ordersError}
+            </div>
+          )}
+
+          {referralTree.length === 0 ? (
+            <div className="p-6 rounded-2xl steel-panel text-center text-xs text-[#7e8696]">
+              Реферальных привязок пока нет. Как только кто-то зайдёт по реф-ссылке, он появится здесь.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {referralTree.map((parent) => {
+                const parentTag = parent.username
+                  ? `@${parent.username}`
+                  : parent.firstName || 'Без ника';
+                const isExpanded = expandedRefParents[parent.tgId] !== false;
+                const isBusyParent = busyRefTgId === parent.tgId;
+
+                return (
+                  <div key={parent.tgId} className="p-4 rounded-2xl steel-panel space-y-3 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Award className="w-4 h-4 text-white shrink-0" />
+                          <span className="font-bold text-white">{parentTag}</span>
+                          <span className="font-mono-num text-[11px] text-[#8f98a8]">
+                            id:{parent.tgId}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/20 text-[10px] font-bold text-white">
+                            LVL {parent.confirmedLevel} (-{parent.confirmedDiscountPercent}%)
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#94a3b8]">
+                          Привёл: <strong className="text-white">{parent.invitedCount}</strong> ·
+                          Зачтённых заказов (≥{MIN_REFERRAL_ORDER_AMOUNT} ₽):{' '}
+                          <strong className="text-white">{parent.qualifiedOrdersCount}</strong> ·
+                          Оборот рефов:{' '}
+                          <strong className="text-white font-mono-num">
+                            {formatPrice(parent.totalReferralRevenue)}
+                          </strong>
+                        </div>
+                        {parent.sameDayMultiOrderWarning && (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 text-[10px] text-amber-200">
+                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                            <span>Один из рефералов оформил 2+ заказа в один день — проверьте историю</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {parent.needsApproval && (
+                          <button
+                            type="button"
+                            disabled={isBusyParent}
+                            onClick={() => handleApproveLevelClick(parent.tgId, parent.eligibleLevel)}
+                            className="px-3 py-1.5 rounded-xl chrome-btn text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            {isBusyParent
+                              ? '...'
+                              : `Подтвердить LVL ${parent.eligibleLevel} (-${parent.eligibleDiscountPercent}%)`}
+                          </button>
+                        )}
+                        <select
+                          aria-label="Уровень пользователя"
+                          value={parent.confirmedLevel}
+                          disabled={isBusyParent}
+                          onChange={(e) =>
+                            handleApproveLevelClick(parent.tgId, Number(e.target.value))
+                          }
+                          className="bg-[#06070a] border border-white/15 text-white text-[11px] px-2.5 py-1.5 rounded-xl outline-none cursor-pointer"
+                        >
+                          {[0, 1, 2, 3, 4, 5].map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              LVL {lvl}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Invited Children & Order Histories */}
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedRefParents((prev) => ({
+                            ...prev,
+                            [parent.tgId]: !isExpanded
+                          }))
+                        }
+                        className="text-[11px] text-[#94a3b8] hover:text-white cursor-pointer"
+                      >
+                        {isExpanded
+                          ? `Скрыть приглашённых (${parent.children.length})`
+                          : `Показать приглашённых (${parent.children.length})`}
+                      </button>
+
+                      {isExpanded && (
+                        <div className="space-y-2">
+                          {parent.children.length === 0 ? (
+                            <p className="text-[11px] text-[#7e8696]">Приглашённых пока нет.</p>
+                          ) : (
+                            parent.children.map((child) => {
+                              const childTag = child.username
+                                ? `@${child.username}`
+                                : child.firstName || `id:${child.tgId}`;
+                              return (
+                                <div
+                                  key={child.tgId}
+                                  className="p-2.5 rounded-xl bg-[#06070a] border border-white/10 space-y-1.5"
+                                >
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="font-semibold text-white">
+                                      {childTag}{' '}
+                                      <span className="text-[#7e8696] font-mono-num">
+                                        (id:{child.tgId})
+                                      </span>
+                                    </span>
+                                    <span className="text-[#8f98a8]">
+                                      Заказов: {child.orders.length}
+                                    </span>
+                                  </div>
+
+                                  {child.orders.length === 0 ? (
+                                    <p className="text-[10px] text-[#64748b]">Заказов ещё не было</p>
+                                  ) : (
+                                    <div className="space-y-1 pl-2 border-l border-white/15">
+                                      {child.orders.map((ord) => (
+                                        <div
+                                          key={ord.id}
+                                          className="flex flex-wrap items-center justify-between gap-2 text-[10px]"
+                                        >
+                                          <span className="text-[#cbd5e1] truncate max-w-[70%]">
+                                            #{ord.id} ·{' '}
+                                            {(ord.items || [])
+                                              .map((i) => `${i.name} (${i.variant}) × ${i.quantity}`)
+                                              .join(', ')}
+                                          </span>
+                                          <span className="font-mono-num text-[#94a3b8] shrink-0">
+                                            {formatPrice(ord.totalAmount)} ·{' '}
+                                            {ord.status === 'completed'
+                                              ? ord.referralCounted
+                                                ? '✅ в зачёте'
+                                                : `ниже ${MIN_REFERRAL_ORDER_AMOUNT} ₽`
+                                              : ord.status === 'cancelled'
+                                                ? 'отменён'
+                                                : 'ожидает'}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
                         </div>
                       )}
                     </div>
@@ -1210,6 +1708,22 @@ export default function AdminPanel({
                     className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] text-[#8f98a8]">
+                  Бонусная цена только для LVL 5 (₽, необязательно)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editingProduct.vipPrice}
+                  onChange={(e) =>
+                    setEditingProduct((prev) => ({ ...prev, vipPrice: e.target.value }))
+                  }
+                  placeholder="Напр.: 420 (увидят только пользователи 5 уровня)"
+                  className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">

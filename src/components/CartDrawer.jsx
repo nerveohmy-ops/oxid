@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { haptic, openManagerChat } from '../utils/telegram';
 import { formatPrice } from '../utils/store';
+import { computeProductEffectiveUnitPrice, getLevelConfig } from '../../lib/referrals';
 
 export default function CartDrawer({
   isOpen,
@@ -22,12 +23,16 @@ export default function CartDrawer({
   cartNotice = '',
   onDismissCartNotice,
   settings = {},
+  confirmedLevel = 0,
+  onCreateOrder,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart
 }) {
   const [comment, setComment] = useState('');
   const [copied, setCopied] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -46,7 +51,13 @@ export default function CartDrawer({
     settings?.meetupNote ||
     'Только личная встреча · оплата при получении или через менеджера @shaamaannn';
 
-  const subtotal = items.reduce((sum, item) => sum + Number(item.product.price || 0) * item.quantity, 0);
+  const levelCfg = getLevelConfig(confirmedLevel);
+  const rawSubtotal = items.reduce((sum, item) => sum + Number(item.product.price || 0) * item.quantity, 0);
+  const subtotal = items.reduce((sum, item) => {
+    const { unitPrice } = computeProductEffectiveUnitPrice(item.product, confirmedLevel);
+    return sum + unitPrice * item.quantity;
+  }, 0);
+  const levelDiscountTotal = Math.max(0, rawSubtotal - subtotal);
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const hasPricedItems = items.some((item) => Number(item.product.price || 0) > 0);
   const hasUnpricedItems = items.some((item) => Number(item.product.price || 0) <= 0);
@@ -56,18 +67,21 @@ export default function CartDrawer({
     ? `${formatPrice(subtotal)} + по запросу`
     : formatPrice(subtotal);
 
-  const buildOrderMessage = () => {
-    const lines = [
-      'Привет! Хочу оформить заказ в OXID (только личная встреча):',
-      ''
-    ];
+  const buildOrderMessage = (orderId = '') => {
+    const header = orderId
+      ? `Привет! Заказ #${orderId} в OXID (личная встреча):`
+      : 'Привет! Хочу оформить заказ в OXID (только личная встреча):';
+    const lines = [header, ''];
     items.forEach((item, index) => {
-      const unitPrice = Number(item.product.price || 0);
+      const { unitPrice } = computeProductEffectiveUnitPrice(item.product, confirmedLevel);
       const linePriceLabel = unitPrice > 0 ? formatPrice(unitPrice * item.quantity) : 'по запросу';
       lines.push(
         `${index + 1}. ${item.product.name} (${item.variant}) × ${item.quantity} — ${linePriceLabel}`
       );
     });
+    if (levelDiscountTotal > 0) {
+      lines.push('', `Скидка ${levelCfg.title}: -${formatPrice(levelDiscountTotal)}`);
+    }
     lines.push('', `Итого: ${totalLabel}`);
     if (comment.trim()) {
       lines.push(`Комментарий: ${comment.trim()}`);
@@ -85,9 +99,30 @@ export default function CartDrawer({
     } catch {}
   };
 
-  const handleGoToManager = () => {
+  const handleGoToManager = async () => {
+    if (isSubmitting) return;
     haptic.medium();
-    const text = buildOrderMessage();
+    setSubmitError('');
+
+    let createdOrderId = '';
+    if (typeof onCreateOrder === 'function') {
+      setIsSubmitting(true);
+      try {
+        const res = await onCreateOrder(items, comment.trim());
+        if (res?.order?.id) {
+          createdOrderId = res.order.id;
+          onClearCart?.();
+        } else if (res?.error) {
+          setSubmitError(res.error);
+        }
+      } catch (err) {
+        setSubmitError(err?.message || 'Не удалось сохранить заказ');
+      } finally {
+        setIsSubmitting(false);
+      }
+    }
+
+    const text = buildOrderMessage(createdOrderId);
     try {
       navigator.clipboard?.writeText(text)?.catch?.(() => {});
     } catch {}
@@ -234,7 +269,10 @@ export default function CartDrawer({
                       </div>
 
                       <span className="text-xs tabular-nums font-bold text-white">
-                        {formatPrice(Number(item.product.price || 0) * item.quantity)}
+                        {formatPrice(
+                          computeProductEffectiveUnitPrice(item.product, confirmedLevel).unitPrice *
+                            item.quantity
+                        )}
                       </span>
                     </div>
                   </div>
@@ -264,19 +302,34 @@ export default function CartDrawer({
               className="w-full bg-[#0b0d13] border border-white/12 focus:border-white/45 text-white text-xs px-3.5 py-2.5 rounded-xl outline-none placeholder-[#5b6475] transition-colors"
             />
 
-            <div className="flex items-center justify-between text-sm pt-1">
-              <span className="text-[#7e8696] text-xs uppercase tracking-wider">Итого</span>
-              <span className="tabular-nums font-bold text-white text-base">{totalLabel}</span>
+            <div className="space-y-1 pt-1">
+              {levelDiscountTotal > 0 && (
+                <div className="flex items-center justify-between text-xs text-emerald-300">
+                  <span>Скидка {levelCfg.title}</span>
+                  <span className="font-mono-num font-semibold">-{formatPrice(levelDiscountTotal)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-[#7e8696] text-xs uppercase tracking-wider">Итого</span>
+                <span className="tabular-nums font-bold text-white text-base">{totalLabel}</span>
+              </div>
             </div>
+
+            {submitError && <p className="text-xs text-red-400">{submitError}</p>}
 
             <div className="space-y-2">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={handleGoToManager}
-                className="w-full py-3.5 px-5 rounded-xl chrome-btn text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="w-full py-3.5 px-5 rounded-xl chrome-btn text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
               >
                 <MessageCircle className="w-4 h-4" />
-                <span>Перейти в чат @{managerUsername}</span>
+                <span>
+                  {isSubmitting
+                    ? 'Оформляем заказ...'
+                    : `Оформить и написать @${managerUsername}`}
+                </span>
               </button>
 
               <button

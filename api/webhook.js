@@ -1,6 +1,8 @@
 // Vercel Serverless Function - Telegram Webhook Handler for OXID
 import crypto from 'node:crypto';
 import { getBotToken, resolveRoleFromUser, ROLES } from '../lib/auth.js';
+import { isTursoConfigured, getTursoDb, upsertUserProfile } from '../lib/turso.js';
+import { parseReferralStartParam } from '../lib/referrals.js';
 
 function getHeader(headers, name) {
   if (!headers || typeof headers !== 'object') return undefined;
@@ -89,6 +91,29 @@ export default async function handler(req, res) {
         })
       });
     } else if (cmdText.startsWith('/start')) {
+      const startParts = cmdText.split(/\s+/);
+      const refId = startParts[1] ? parseReferralStartParam(startParts[1]) : 0;
+      const tgUserId = Number(msg.from?.id) || 0;
+
+      if (tgUserId > 0 && isTursoConfigured()) {
+        try {
+          const db = await getTursoDb();
+          await upsertUserProfile(db, {
+            tgId: tgUserId,
+            username: msg.from?.username || '',
+            firstName: msg.from?.first_name || '',
+            referredBy: refId
+          });
+        } catch (dbErr) {
+          console.warn('Webhook referral upsert failed:', dbErr?.message || dbErr);
+        }
+      }
+
+      const appUrl =
+        refId > 0 && refId !== tgUserId
+          ? `${WEBAPP_URL}${WEBAPP_URL.includes('?') ? '&' : '?'}ref=${refId}`
+          : WEBAPP_URL;
+
       const isAdmin = resolveRoleFromUser(msg.from) === ROLES.ADMIN;
       const roleLine = isAdmin
         ? '\n\n👑 У вас открыты права администратора — панель управления доступна внутри каталога.'
@@ -113,7 +138,7 @@ export default async function handler(req, res) {
               [
                 {
                   text: 'Открыть каталог OXID',
-                  web_app: { url: WEBAPP_URL }
+                  web_app: { url: appUrl }
                 }
               ]
             ]
