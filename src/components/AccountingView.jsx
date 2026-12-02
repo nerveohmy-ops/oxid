@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Wallet,
+  Calculator,
   Package,
   RefreshCw,
   Download,
@@ -719,70 +719,253 @@ export default function AccountingView({
         : 'Кто оплатил';
 
   return (
-    <div className="max-w-3xl mx-auto px-3.5 sm:px-4 pt-4 pb-28 space-y-3.5">
-      {/* Header Row */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <h2 className="text-base sm:text-lg font-oxid font-bold text-white uppercase tracking-wide">
-            Учёт
-          </h2>
-          <button
-            type="button"
-            onClick={() => {
-              haptic.light();
-              if (!notificationConfigured && onGoToAdminSettings) {
-                onGoToAdminSettings();
-              }
-            }}
-            className={`px-2 py-0.5 rounded-full border text-[10px] font-medium inline-flex items-center gap-1 shrink-0 ${
-              notificationConfigured
-                ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
-                : 'bg-amber-500/12 border-amber-400/35 text-amber-200 cursor-pointer'
-            }`}
-          >
-            {notificationConfigured ? (
-              <>
-                <Bell className="w-2.5 h-2.5" />
-                <span>Чат ✓</span>
-              </>
-            ) : (
-              <>
-                <BellOff className="w-2.5 h-2.5" />
-                <span>Привязать чат</span>
-              </>
-            )}
-          </button>
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 pt-4 pb-28 space-y-4 text-xs">
+      {/* Main SCREDTRES-style Financial Dashboard */}
+      <div className="p-4 rounded-2xl bg-[#0a0a0c] border border-[#1b1b21] space-y-3.5">
+        {/* Header Row */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-white text-black flex items-center justify-center shrink-0">
+              <Calculator className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                Учёт и касса OXID
+              </div>
+              <div className="flex items-center gap-1.5 text-[10.5px] text-[#77777e] truncate">
+                <span>Операций: {entries.length}</span>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic.light();
+                    if (!notificationConfigured && onGoToAdminSettings) {
+                      onGoToAdminSettings();
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 ${
+                    notificationConfigured
+                      ? 'text-emerald-400/90'
+                      : 'text-amber-300 underline decoration-dotted cursor-pointer'
+                  }`}
+                >
+                  {notificationConfigured ? (
+                    <>
+                      <Bell className="w-2.5 h-2.5" />
+                      <span>группа подключена</span>
+                    </>
+                  ) : (
+                    <>
+                      <BellOff className="w-2.5 h-2.5" />
+                      <span>подключить чат</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                haptic.light();
+                loadData();
+              }}
+              disabled={isLoading}
+              aria-label="Обновить"
+              className="w-8 h-8 rounded-full bg-black border border-[#222229] hover:border-white/40 text-[#cbd5e1] flex items-center justify-center cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={visibleEntries.length === 0}
+              aria-label="Скачать CSV"
+              className="w-8 h-8 rounded-full bg-black border border-[#222229] hover:border-white/40 text-[#cbd5e1] flex items-center justify-center cursor-pointer disabled:opacity-40"
+              title="Экспорт CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => openEntryModal('sale')}
+              className="px-3.5 py-2 rounded-full bg-white text-black hover:bg-[#e5e5e5] active:scale-95 text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Операция</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* 3 Clean Monochrome KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="p-3.5 rounded-xl bg-black border border-[#1a1a20] flex sm:flex-col items-center sm:items-start justify-between gap-1">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-[#77777e]">
+                Чистая прибыль
+              </div>
+              <div className="text-[10px] text-[#5c5c64] mt-0.5">
+                Маржа минус расходы
+              </div>
+            </div>
+            <div
+              className={`text-base sm:text-lg font-bold font-mono-num ${
+                netProfitTotal > 0
+                  ? 'text-emerald-400'
+                  : netProfitTotal < 0
+                    ? 'text-red-400'
+                    : 'text-white'
+              }`}
+            >
+              {formatRub(netProfitTotal, { signed: netProfitTotal > 0 })}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-black border border-[#1a1a20] flex sm:flex-col items-center sm:items-start justify-between gap-1">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-[#77777e]">
+                Деньги в кассе
+              </div>
+              <div className="text-[10px] text-[#5c5c64] mt-0.5">
+                {cashBalance > 0 ? 'В плюсе' : cashBalance < 0 ? 'Ушли в минус' : 'Ноль'}
+              </div>
+            </div>
+            <div
+              className={`text-base sm:text-lg font-bold font-mono-num ${
+                cashBalance > 0
+                  ? 'text-emerald-400'
+                  : cashBalance < 0
+                    ? 'text-red-400'
+                    : 'text-white'
+              }`}
+            >
+              {formatRub(cashBalance, { signed: cashBalance > 0 })}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-black border border-[#1a1a20] flex sm:flex-col items-center sm:items-start justify-between gap-1">
+            <div>
+              <div className="text-[10px] uppercase tracking-wider text-[#77777e]">
+                Склад в закупе
+              </div>
+              <div className="text-[10px] text-[#5c5c64] mt-0.5 tabular-nums">
+                Остаток: {stockUnitsTotal} шт.
+              </div>
+            </div>
+            <div className="text-base sm:text-lg font-bold text-white font-mono-num">
+              {formatRub(stockValueTotal)}
+            </div>
+          </div>
+        </div>
+
+        {/* 2 Secondary Breakdown Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="p-3 rounded-xl bg-black border border-[#19191f] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-white">Движение</span>
+              <div className="flex gap-1">
+                {PERIODS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      haptic.select();
+                      setPeriod(p.id);
+                    }}
+                    className={`px-2 py-0.5 rounded-full text-[10px] cursor-pointer transition-colors ${
+                      period === p.id
+                        ? 'bg-white text-black font-semibold'
+                        : 'text-[#77777e] hover:text-white'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#808088] pt-1.5 border-t border-[#141418] font-mono-num">
+              <span className="text-emerald-400">+{formatRub(windowStats.revenue)}</span>
+              <span>Закуп: -{formatRub(windowStats.purchases)}</span>
+              <span className="text-red-400/90">Расх: -{formatRub(windowStats.expenses)}</span>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-black border border-[#19191f] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-white">С учётом товара</span>
+              <span
+                className={`font-bold text-xs font-mono-num ${
+                  netWorth >= 0 ? 'text-emerald-400' : 'text-red-400'
+                }`}
+              >
+                {formatRub(netWorth, { signed: netWorth > 0 })}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#808088] pt-1.5 border-t border-[#141418]">
+              <span>
+                Нал: <strong className="text-white font-mono-num">{formatRub(summary?.cashByMethod?.cash || 0)}</strong>
+                {' · '}
+                Перев: <strong className="text-white font-mono-num">{formatRub(summary?.cashByMethod?.transfer || 0)}</strong>
+              </span>
+              {holderEntries.length > 0 && (
+                <span className="truncate">
+                  {holderEntries.slice(0, 2).map(([h, bal], idx) => (
+                    <span key={h}>
+                      {idx > 0 ? ' · ' : ''}
+                      {h}:{' '}
+                      <strong className={bal >= 0 ? 'text-white' : 'text-red-400'}>
+                        {formatRub(bal, { signed: bal > 0 })}
+                      </strong>
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Clean Monochrome Quick Actions */}
+        <div className="grid grid-cols-4 gap-1.5 pt-0.5">
           <button
             type="button"
-            onClick={() => {
-              haptic.light();
-              loadData();
-            }}
-            disabled={isLoading}
-            aria-label="Обновить"
-            className="w-8 h-8 rounded-xl bg-[#0c0e14] border border-white/15 hover:border-white/40 text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
+            onClick={() => openEntryModal('sale')}
+            className="py-2 px-2 rounded-full bg-black border border-[#222229] hover:border-white/40 active:scale-95 text-[11px] font-medium text-white inline-flex items-center justify-center gap-1 cursor-pointer transition-all"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <Plus className="w-3 h-3 text-emerald-400" />
+            <span>Продали</span>
           </button>
           <button
             type="button"
-            onClick={handleExportCsv}
-            disabled={visibleEntries.length === 0}
-            aria-label="Экспорт CSV"
-            className="h-8 px-2.5 rounded-xl bg-[#0c0e14] border border-white/15 hover:border-white/40 text-[11px] text-[#cbd5e1] inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+            onClick={() => openEntryModal('purchase')}
+            className="py-2 px-2 rounded-full bg-black border border-[#222229] hover:border-white/40 active:scale-95 text-[11px] font-medium text-white inline-flex items-center justify-center gap-1 cursor-pointer transition-all"
           >
-            <Download className="w-3 h-3" />
-            <span>CSV</span>
+            <Package className="w-3 h-3 text-sky-400" />
+            <span>Закуп</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openEntryModal('expense')}
+            className="py-2 px-2 rounded-full bg-black border border-[#222229] hover:border-white/40 active:scale-95 text-[11px] font-medium text-white inline-flex items-center justify-center gap-1 cursor-pointer transition-all"
+          >
+            <Minus className="w-3 h-3 text-red-400" />
+            <span>Расход</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openEntryModal('adjustment')}
+            className="py-2 px-2 rounded-full bg-black border border-[#222229] hover:border-white/40 active:scale-95 text-[11px] font-medium text-white inline-flex items-center justify-center gap-1 cursor-pointer transition-all"
+          >
+            <ArrowLeftRight className="w-3 h-3 text-[#cbd5e1]" />
+            <span>Касса</span>
           </button>
         </div>
       </div>
 
       {toastMsg && (
-        <div className="px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/25 text-xs text-white flex items-center gap-2">
-          <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+        <div className="px-3.5 py-2.5 rounded-full bg-[#111216] border border-white/25 text-xs text-white flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -793,180 +976,8 @@ export default function AccountingView({
         </div>
       )}
 
-      {/* Primary Hero Balance Card */}
-      <div className="p-4 rounded-2xl steel-panel space-y-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] text-[#94a3b8]">Деньги в кассе сейчас</span>
-              <span
-                className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
-                  cashBalance > 0
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : cashBalance < 0
-                      ? 'bg-red-500/15 text-red-300'
-                      : 'bg-white/10 text-[#94a3b8]'
-                }`}
-              >
-                {cashBalance > 0 ? 'В плюсе' : cashBalance < 0 ? 'В минусе' : 'Ноль'}
-              </span>
-            </div>
-            <div
-              className={`text-2xl sm:text-3xl font-mono-num font-bold tracking-tight ${
-                cashBalance > 0
-                  ? 'text-emerald-300'
-                  : cashBalance < 0
-                    ? 'text-red-300'
-                    : 'text-white'
-              }`}
-            >
-              {formatRub(cashBalance, { signed: cashBalance > 0 })}
-            </div>
-          </div>
-
-          <div className="text-right space-y-0.5 shrink-0">
-            <div className="text-[11px] text-[#94a3b8]">Прибыль с продаж</div>
-            <div
-              className={`text-base sm:text-lg font-mono-num font-bold ${
-                netProfitTotal > 0
-                  ? 'text-white'
-                  : netProfitTotal < 0
-                    ? 'text-red-300'
-                    : 'text-[#cbd5e1]'
-              }`}
-            >
-              {formatRub(netProfitTotal, { signed: netProfitTotal > 0 })}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-white/10 text-[11px]">
-          <div className="flex items-center gap-1.5 text-[#94a3b8]">
-            <Package className="w-3.5 h-3.5 text-[#cbd5e1] shrink-0" />
-            <span>
-              Склад:{' '}
-              <strong className="text-white font-mono-num">{formatRub(stockValueTotal)}</strong>{' '}
-              <span className="text-[10px]">({stockUnitsTotal} шт)</span>
-            </span>
-          </div>
-          <div className="text-right text-[#94a3b8]">
-            С учётом товара:{' '}
-            <strong
-              className={`font-mono-num ${netWorth >= 0 ? 'text-emerald-200' : 'text-red-300'}`}
-            >
-              {formatRub(netWorth, { signed: netWorth > 0 })}
-            </strong>
-          </div>
-        </div>
-
-        {summary && (entries.length > 0 || holderEntries.length > 0) && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/8 text-[10px]">
-            <span className="px-2 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[#cbd5e1]">
-              Нал: <strong className="text-white font-mono-num">{formatRub(summary.cashByMethod?.cash || 0)}</strong>
-            </span>
-            <span className="px-2 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[#cbd5e1]">
-              Перевод: <strong className="text-white font-mono-num">{formatRub(summary.cashByMethod?.transfer || 0)}</strong>
-            </span>
-            {holderEntries.map(([holder, bal]) => (
-              <span
-                key={holder}
-                className="px-2 py-0.5 rounded-md bg-[#06070a] border border-white/10 text-[#cbd5e1]"
-              >
-                {holder}:{' '}
-                <strong className={`font-mono-num ${bal >= 0 ? 'text-emerald-300' : 'text-red-300'}`}>
-                  {formatRub(bal, { signed: bal > 0 })}
-                </strong>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Quick Action Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <button
-          type="button"
-          onClick={() => openEntryModal('sale')}
-          className="px-3 py-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 active:scale-[0.98] text-emerald-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Продали</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openEntryModal('purchase')}
-          className="px-3 py-3 rounded-2xl bg-sky-500/15 border border-sky-400/35 active:scale-[0.98] text-sky-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform"
-        >
-          <Package className="w-4 h-4" />
-          <span>Купили товар</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openEntryModal('expense')}
-          className="px-3 py-3 rounded-2xl bg-red-500/15 border border-red-400/35 active:scale-[0.98] text-red-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform"
-        >
-          <Minus className="w-4 h-4" />
-          <span>Расход</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openEntryModal('adjustment')}
-          className="px-3 py-3 rounded-2xl bg-white/8 border border-white/20 active:scale-[0.98] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-transform"
-        >
-          <ArrowLeftRight className="w-4 h-4" />
-          <span>Внести / Забрать</span>
-        </button>
-      </div>
-
-      {/* Period Summary Strip */}
-      <div className="p-3 rounded-2xl steel-panel space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-[#94a3b8]">Движение за:</span>
-          <div className="flex gap-1">
-            {PERIODS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  haptic.select();
-                  setPeriod(p.id);
-                }}
-                className={`px-2 py-0.5 rounded-lg text-[10px] border cursor-pointer transition-colors ${
-                  period === p.id
-                    ? 'chrome-btn border-white font-bold'
-                    : 'bg-[#06070a] border-white/12 text-[#8f98a8] hover:text-white'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="py-1.5 px-2 rounded-xl bg-[#06070a] border border-white/8">
-            <div className="text-[9px] text-[#7e8696]">Пришло</div>
-            <div className="text-xs font-mono-num font-bold text-emerald-300 mt-0.5">
-              +{formatRub(windowStats.revenue)}
-            </div>
-          </div>
-          <div className="py-1.5 px-2 rounded-xl bg-[#06070a] border border-white/8">
-            <div className="text-[9px] text-[#7e8696]">На закуп</div>
-            <div className="text-xs font-mono-num font-bold text-sky-300 mt-0.5">
-              -{formatRub(windowStats.purchases)}
-            </div>
-          </div>
-          <div className="py-1.5 px-2 rounded-xl bg-[#06070a] border border-white/8">
-            <div className="text-[9px] text-[#7e8696]">Расходы</div>
-            <div className="text-xs font-mono-num font-bold text-red-300 mt-0.5">
-              -{formatRub(windowStats.expenses)}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs: History vs Stock */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+      {/* Pill Tabs: History vs Stock */}
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -974,10 +985,10 @@ export default function AccountingView({
               haptic.select();
               setSubTab('ledger');
             }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+            className={`px-4 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
               subTab === 'ledger'
-                ? 'chrome-btn border-white'
-                : 'bg-[#0c0e14] border-white/12 text-[#8f98a8] hover:text-white'
+                ? 'bg-white text-black border-white'
+                : 'bg-[#0a0a0c] border-[#222229] text-[#8f98a8] hover:text-white'
             }`}
           >
             История ({visibleEntries.length})
@@ -988,10 +999,10 @@ export default function AccountingView({
               haptic.select();
               setSubTab('stock');
             }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-colors ${
+            className={`px-4 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
               subTab === 'stock'
-                ? 'chrome-btn border-white'
-                : 'bg-[#0c0e14] border-white/12 text-[#8f98a8] hover:text-white'
+                ? 'bg-white text-black border-white'
+                : 'bg-[#0a0a0c] border-[#222229] text-[#8f98a8] hover:text-white'
             }`}
           >
             Склад ({serverProducts.length})
@@ -1006,14 +1017,14 @@ export default function AccountingView({
                   type="button"
                   disabled={isClearingAll}
                   onClick={handleClearAllEntries}
-                  className="px-2 py-1 rounded-lg bg-red-500/20 border border-red-400/50 text-red-200 font-bold cursor-pointer disabled:opacity-50"
+                  className="px-2.5 py-1 rounded-full bg-red-500/20 border border-red-400/50 text-red-200 font-bold cursor-pointer disabled:opacity-50"
                 >
                   {isClearingAll ? '...' : `Очистить (${entries.length})`}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClearAll(false)}
-                  className="px-2 py-1 rounded-lg bg-[#06070a] border border-white/15 text-[#94a3b8] cursor-pointer"
+                  className="px-2.5 py-1 rounded-full bg-black border border-[#222229] text-[#94a3b8] cursor-pointer"
                 >
                   Нет
                 </button>
@@ -1025,7 +1036,7 @@ export default function AccountingView({
                   haptic.light();
                   setConfirmClearAll(true);
                 }}
-                className="px-2.5 py-1.5 rounded-xl bg-[#0c0e14] border border-white/12 hover:border-red-400/40 text-[10px] text-[#8f98a8] hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
+                className="px-3 py-1 rounded-full bg-[#0a0a0c] border border-[#222229] hover:border-red-400/40 text-[10px] text-[#77777e] hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
               >
                 <Trash2 className="w-3 h-3" />
                 <span>Очистить</span>
@@ -1053,10 +1064,10 @@ export default function AccountingView({
                   haptic.select();
                   setTypeFilter(f.id);
                 }}
-                className={`px-3 py-1 rounded-lg text-[11px] border shrink-0 cursor-pointer transition-colors ${
+                className={`px-3 py-1 rounded-full text-[11px] border shrink-0 cursor-pointer transition-colors ${
                   typeFilter === f.id
-                    ? 'bg-white/15 border-white/40 text-white font-semibold'
-                    : 'bg-[#0c0e14] border-white/10 text-[#8f98a8] hover:text-white'
+                    ? 'bg-white text-black border-white font-semibold'
+                    : 'bg-[#0a0a0c] border-[#222229] text-[#8f98a8] hover:text-white'
                 }`}
               >
                 {f.label}
@@ -1065,8 +1076,8 @@ export default function AccountingView({
           </div>
 
           {visibleEntries.length === 0 ? (
-            <div className="p-6 rounded-2xl steel-panel text-center text-xs text-[#7e8696]">
-              Пока пусто. Нажмите «+ Продали» или «Купили товар» выше.
+            <div className="p-7 rounded-2xl bg-[#0a0a0c] border border-[#1b1b21] text-center text-xs text-[#77777e]">
+              Записей пока нет. Нажмите «+ Операция» вверху или выберите «Продали / Закуп / Расход».
             </div>
           ) : (
             <div className="space-y-2">
@@ -1083,16 +1094,19 @@ export default function AccountingView({
                 const isDeleting = busyDeleteId === entry.id;
 
                 return (
-                  <div key={entry.id} className="p-3.5 rounded-2xl steel-panel space-y-2">
+                  <div
+                    key={entry.id}
+                    className="p-3.5 rounded-2xl bg-[#0a0a0c] border border-[#1a1a20] space-y-2"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${meta.badgeClass}`}
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${meta.badgeClass}`}
                           >
                             {meta.label}
                           </span>
-                          <span className="text-[10px] text-[#7e8696]">
+                          <span className="text-[10px] text-[#77777e]">
                             {formatDateShort(entry.createdAt)}
                           </span>
                           <span className="text-[10px] text-[#cbd5e1] font-medium">
@@ -1106,21 +1120,21 @@ export default function AccountingView({
                           </div>
                         )}
                         {entry.note && (
-                          <p className="text-[11px] text-[#94a3b8] break-words">{entry.note}</p>
+                          <p className="text-[11px] text-[#808088] break-words">{entry.note}</p>
                         )}
                       </div>
 
                       <div className="text-right shrink-0">
                         <div
                           className={`text-sm font-mono-num font-bold ${
-                            isPositive ? 'text-emerald-300' : 'text-red-300'
+                            isPositive ? 'text-emerald-400' : 'text-red-400'
                           }`}
                         >
                           {isPositive
                             ? `+${formatRub(Math.abs(entry.amount))}`
                             : `-${formatRub(Math.abs(entry.amount))}`}
                         </div>
-                        <div className="text-[10px] text-[#7e8696]">
+                        <div className="text-[10px] text-[#77777e]">
                           {PAYMENT_OPTIONS.find((o) => o.id === entry.paymentMethod)?.label || 'Наличные'}
                         </div>
                         {dealProfit !== null && (
@@ -1135,7 +1149,7 @@ export default function AccountingView({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-end pt-1 border-t border-white/6">
+                    <div className="flex items-center justify-end pt-1.5 border-t border-[#141418]">
                       {isConfirming ? (
                         <div className="flex items-center gap-1.5 text-[11px]">
                           <span className="text-[#cbd5e1]">Удалить и вернуть склад?</span>
@@ -1143,14 +1157,14 @@ export default function AccountingView({
                             type="button"
                             disabled={isDeleting}
                             onClick={() => handleDeleteEntry(entry.id)}
-                            className="px-2.5 py-0.5 rounded-lg bg-red-500/20 border border-red-400/40 text-red-200 font-semibold cursor-pointer disabled:opacity-50"
+                            className="px-2.5 py-0.5 rounded-full bg-red-500/20 border border-red-400/40 text-red-200 font-semibold cursor-pointer disabled:opacity-50"
                           >
                             {isDeleting ? '...' : 'Да'}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="px-2 py-0.5 rounded-lg bg-[#06070a] border border-white/15 text-[#94a3b8] cursor-pointer"
+                            className="px-2.5 py-0.5 rounded-full bg-black border border-[#222229] text-[#94a3b8] cursor-pointer"
                           >
                             Нет
                           </button>
@@ -1162,7 +1176,7 @@ export default function AccountingView({
                             haptic.light();
                             setConfirmDeleteId(entry.id);
                           }}
-                          className="text-[10px] text-[#7e8696] hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
+                          className="text-[10px] text-[#66666e] hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                           <span>Удалить</span>
@@ -1181,34 +1195,34 @@ export default function AccountingView({
       {subTab === 'stock' && (
         <div className="space-y-2.5">
           {/* Sync Live Flavors & Availability from @oxidvapeshop */}
-          <div className="p-3 rounded-2xl steel-panel flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="p-3.5 rounded-2xl bg-[#0a0a0c] border border-[#1b1b21] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="space-y-0.5">
               <div className="text-xs font-semibold text-white">
                 Подтянуть наличие с @oxidvapeshop
               </div>
-              <p className="text-[10px] text-[#8f98a8] leading-snug">
-                Загрузит все доступные вкусы из постов ТГ (убирая ❌) — останется указать цену за 1 шт и количество.
+              <p className="text-[10.5px] text-[#77777e] leading-snug">
+                Загрузит доступные вкусы из постов ТГ (убирая ❌) — укажите цену 1 шт и количество.
               </p>
             </div>
             <button
               type="button"
               disabled={isSyncingTg}
               onClick={handleSyncFromTg}
-              className="px-3.5 py-2.5 rounded-xl chrome-btn text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 rounded-full bg-white text-black hover:bg-[#e5e5e5] active:scale-95 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer disabled:opacity-50"
             >
-              <CloudDownload className={`w-4 h-4 ${isSyncingTg ? 'animate-pulse' : ''}`} />
+              <CloudDownload className={`w-3.5 h-3.5 ${isSyncingTg ? 'animate-pulse' : ''}`} />
               <span>{isSyncingTg ? 'Тяну из ТГ...' : 'Подтянуть с ТГ'}</span>
             </button>
           </div>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#7e8696] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#66666e] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search"
               value={stockSearch}
               onChange={(e) => setStockSearch(e.target.value)}
               placeholder="Поиск товара на складе..."
-              className="w-full bg-[#06070a] border border-white/15 focus:border-white/45 text-white text-xs pl-9 pr-3.5 py-2.5 rounded-xl outline-none"
+              className="w-full bg-[#0a0a0c] border border-[#1f1f25] focus:border-white text-white text-xs pl-9 pr-4 py-2.5 rounded-full outline-none placeholder-[#55555e] transition-colors [&::-webkit-search-cancel-button]:hidden"
             />
           </div>
 
@@ -1231,7 +1245,7 @@ export default function AccountingView({
               };
 
               return (
-                <div key={p.id} className="p-3.5 rounded-2xl steel-panel space-y-2.5">
+                <div key={p.id} className="p-3.5 rounded-2xl bg-[#0a0a0c] border border-[#1a1a20] space-y-2.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div
                       onClick={() =>
@@ -1243,7 +1257,7 @@ export default function AccountingView({
                         {p.brand ? `${p.brand} · ` : ''}
                         {p.name}
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-[#8f98a8]">
+                      <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-[#77777e]">
                         <span>
                           Цена: <strong className="text-white font-mono-num">{formatRub(p.price)}</strong>
                         </span>
@@ -1254,24 +1268,24 @@ export default function AccountingView({
                         {unitMargin !== null && (
                           <>
                             <span>·</span>
-                            <span className={unitMargin >= 0 ? 'text-emerald-300' : 'text-red-300'}>
+                            <span className={unitMargin >= 0 ? 'text-emerald-400' : 'text-red-400'}>
                               +{formatRub(unitMargin)}
                             </span>
                           </>
                         )}
                         <span>·</span>
-                        <span className="text-[#94a3b8]">
-                          вкус. в наличии: {availableVariants.length}
+                        <span className="text-[#808088]">
+                          вкусов: {availableVariants.length}
                         </span>
                       </div>
                     </div>
 
                     <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
                       <span
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono-num font-bold ${
+                        className={`px-2.5 py-1 rounded-full border text-[11px] font-mono-num font-bold ${
                           qty > 0
-                            ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
-                            : 'bg-[#06070a] border-white/12 text-[#7e8696]'
+                            ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-400'
+                            : 'bg-black border-[#222229] text-[#66666e]'
                         }`}
                       >
                         {qty} шт.
@@ -1282,10 +1296,10 @@ export default function AccountingView({
                           isEditingRow ? setEditingStockId(null) : handleStartInlineStock(p)
                         }
                         aria-label="Открыть вкусы и закуп"
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-full border text-[11px] inline-flex items-center gap-1 cursor-pointer ${
                           isEditingRow
-                            ? 'chrome-btn border-white font-semibold'
-                            : 'bg-[#06070a] border-white/15 text-[#cbd5e1] hover:text-white'
+                            ? 'bg-white text-black border-white font-semibold'
+                            : 'bg-black border-[#222229] text-[#cbd5e1] hover:border-white/40'
                         }`}
                       >
                         <Pencil className="w-3 h-3" />
@@ -1294,14 +1308,14 @@ export default function AccountingView({
                       <button
                         type="button"
                         onClick={() => openEntryModal('sale', p)}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200 cursor-pointer"
+                        className="px-2.5 py-1 rounded-full bg-black border border-[#222229] hover:border-emerald-400/50 text-[11px] font-medium text-emerald-400 cursor-pointer"
                       >
                         + Продали
                       </button>
                       <button
                         type="button"
                         onClick={() => openEntryModal('purchase', p)}
-                        className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-[11px] font-semibold text-sky-200 cursor-pointer"
+                        className="px-2.5 py-1 rounded-full bg-black border border-[#222229] hover:border-sky-400/50 text-[11px] font-medium text-sky-400 cursor-pointer"
                       >
                         + Купили
                       </button>
