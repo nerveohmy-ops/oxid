@@ -575,7 +575,7 @@ export default async function handler(req, res) {
         await Promise.all([
           auditPromise,
           notifyPromise,
-          target.productId ? bumpCatalogVersion(db) : bumpStaffVersion(db)
+          bumpCatalogVersion(db)
         ]);
 
         return res.status(200).json({
@@ -680,7 +680,7 @@ export default async function handler(req, res) {
         await Promise.all([
           auditPromise,
           notifyPromise,
-          target.productId ? bumpCatalogVersion(db) : bumpStaffVersion(db)
+          bumpCatalogVersion(db)
         ]);
 
         return res.status(200).json({
