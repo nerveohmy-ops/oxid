@@ -1039,20 +1039,24 @@ export default function App() {
               onProductsUpdated={(lightProducts) => {
                 const byId = new Map(lightProducts.map((lp) => [lp.id, lp]));
                 setProducts((prev) => {
+                  let changed = false;
                   const next = prev.map((p) => {
                     const patch = byId.get(p.id);
-                    return patch
-                      ? {
-                          ...p,
-                          price: patch.price ?? p.price,
-                          variants: patch.variants ?? p.variants,
-                          unavailableVariants: patch.unavailableVariants ?? p.unavailableVariants,
-                          costPrice: patch.costPrice,
-                          stockQty: patch.stockQty,
-                          variantStock: patch.variantStock ?? p.variantStock
-                        }
-                      : p;
+                    if (!patch) return p;
+                    const updated = {
+                      ...p,
+                      price: patch.price ?? p.price,
+                      variants: patch.variants ?? p.variants,
+                      unavailableVariants: patch.unavailableVariants ?? p.unavailableVariants,
+                      costPrice: patch.costPrice,
+                      stockQty: patch.stockQty,
+                      variantStock: patch.variantStock ?? p.variantStock
+                    };
+                    if (sameProductSnapshot(p, updated)) return p;
+                    changed = true;
+                    return updated;
                   });
+                  if (!changed) return prev;
                   store.saveCatalogCache({
                     catalogVersion: catalogVersionRef.current,
                     products: next,

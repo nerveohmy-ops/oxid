@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Calculator,
@@ -180,6 +180,10 @@ export default function AccountingView({
     setServerProducts(products);
   }, [products]);
 
+  const onProductsUpdatedRef = useRef(onProductsUpdated);
+  onProductsUpdatedRef.current = onProductsUpdated;
+  const loadInFlightRef = useRef(false);
+
   const showNotice = useCallback((msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg((prev) => (prev === msg ? '' : prev)), 3200);
@@ -192,6 +196,8 @@ export default function AccountingView({
         setLoadError('База данных не настроена (проверьте TURSO_DATABASE_URL).');
         return;
       }
+      if (loadInFlightRef.current && silent) return;
+      loadInFlightRef.current = true;
       if (!silent) setIsLoading(true);
       setLoadError('');
       try {
@@ -199,7 +205,7 @@ export default function AccountingView({
         setEntries(Array.isArray(data.entries) ? data.entries : []);
         if (Array.isArray(data.products)) {
           setServerProducts(data.products);
-          onProductsUpdated?.(data.products);
+          onProductsUpdatedRef.current?.(data.products);
         }
         setSummary(data.summary || null);
         setKnownHolders(Array.isArray(data.knownHolders) ? data.knownHolders : []);
@@ -210,10 +216,11 @@ export default function AccountingView({
           setLoadError(err?.message || 'Не удалось загрузить данные учёта');
         }
       } finally {
+        loadInFlightRef.current = false;
         if (!silent) setIsLoading(false);
       }
     },
-    [dbConfigured, onProductsUpdated]
+    [dbConfigured]
   );
 
   useEffect(() => {

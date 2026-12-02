@@ -169,7 +169,7 @@ export default async function handler(req, res) {
   }
 
   const ipHash = getClientIpHash(req);
-  const ipRl = checkRateLimit(`accounting:ip:${ipHash}`, { windowMs: 60000, max: 90 });
+  const ipRl = checkRateLimit(`accounting:ip:${ipHash}`, { windowMs: 60000, max: 240 });
   if (!ipRl.allowed) {
     res.setHeader('Retry-After', String(Math.ceil(ipRl.retryAfterMs / 1000)));
     return res.status(429).json({ ok: false, error: 'Слишком много запросов. Попробуйте позже.' });

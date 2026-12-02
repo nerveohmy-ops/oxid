@@ -284,7 +284,7 @@ export default async function handler(req, res) {
   }
 
   const ipHash = getClientIpHash(req);
-  const ipRl = checkRateLimit(`admin:ip:${ipHash}`, { windowMs: 60000, max: 60 });
+  const ipRl = checkRateLimit(`admin:ip:${ipHash}`, { windowMs: 60000, max: 180 });
   if (!ipRl.allowed) {
     res.setHeader('Retry-After', String(Math.ceil(ipRl.retryAfterMs / 1000)));
     return res.status(429).json({ ok: false, error: 'Слишком много запросов. Попробуйте позже.' });
@@ -308,7 +308,7 @@ export default async function handler(req, res) {
     role: auth.role
   };
 
-  const userRl = checkRateLimit(`admin:user:${actor.id}`, { windowMs: 60000, max: 45 });
+  const userRl = checkRateLimit(`admin:user:${actor.id}`, { windowMs: 60000, max: 120 });
   if (!userRl.allowed) {
     res.setHeader('Retry-After', String(Math.ceil(userRl.retryAfterMs / 1000)));
     return res.status(429).json({ ok: false, error: 'Слишком много административных операций.' });
