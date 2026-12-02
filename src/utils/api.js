@@ -11,10 +11,22 @@ async function parseJsonSafe(res) {
   }
 }
 
-export async function fetchCatalogBootstrap(referralId = 0) {
+export async function fetchCatalogBootstrap(options = {}) {
+  const opts = typeof options === 'number' ? { referralId: options } : options || {};
+  const referralId = Number(opts.referralId) || 0;
+  const knownVersion = typeof opts.knownVersion === 'string' ? opts.knownVersion.trim() : '';
+  const knownStaffVersion =
+    typeof opts.knownStaffVersion === 'string' ? opts.knownStaffVersion.trim() : '';
+  const staffPoll = Boolean(opts.staffPoll);
+
   try {
-    const query = referralId > 0 ? `?ref=${encodeURIComponent(referralId)}` : '';
-    const res = await fetch(`/api/catalog${query}`, {
+    const params = new URLSearchParams();
+    if (referralId > 0) params.set('ref', String(referralId));
+    if (knownVersion) params.set('cv', knownVersion);
+    if (knownStaffVersion) params.set('scv', knownStaffVersion);
+    if (staffPoll) params.set('staffPoll', '1');
+    const qs = params.toString();
+    const res = await fetch(`/api/catalog${qs ? `?${qs}` : ''}`, {
       method: 'GET',
       cache: 'no-store',
       headers: {

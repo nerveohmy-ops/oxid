@@ -39,13 +39,37 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, configured: false, viewerId, role, botUsername });
   }
 
+  const rawCv = String(getQueryParam(req, 'cv') || '').trim().slice(0, 64);
+  const knownVersion = /^[a-zA-Z0-9_-]{2,64}$/.test(rawCv) ? rawCv : '';
+  const rawScv = String(getQueryParam(req, 'scv') || '').trim().slice(0, 64);
+  const knownStaffVersion = /^[a-zA-Z0-9_-]{2,64}$/.test(rawScv) ? rawScv : '';
+  const isStaffPoll = String(getQueryParam(req, 'staffPoll') || '') === '1';
+
   try {
     const db = await getTursoDb();
+
+    // Ultra-fast 1-query check when admin/accounting tab polls in background
+    if (isStaffPoll && isAdminViewer && knownStaffVersion) {
+      const staffVerRes = await db.execute({
+        sql: `SELECT value FROM settings WHERE key = 'staff_version' LIMIT 1`,
+        args: []
+      });
+      const serverStaffVersion = String(staffVerRes.rows[0]?.value || '').trim();
+      if (serverStaffVersion && serverStaffVersion === knownStaffVersion) {
+        return res.status(200).json({
+          ok: true,
+          configured: true,
+          viewerId,
+          role,
+          staffVersion: serverStaffVersion,
+          staffUnchanged: true
+        });
+      }
+    }
 
     const refHeader = req.headers?.['x-referral-id'] || getQueryParam(req, 'ref') || '';
     const referredBy = parseReferralStartParam(refHeader);
 
-    let viewerProfile = null;
     if (auth.ok && viewerId > 0) {
       await upsertUserProfile(db, {
         tgId: viewerId,
@@ -55,15 +79,48 @@ export default async function handler(req, res) {
       });
     }
 
-    const [productsRes, infoRes, settings, resolvedProfile] = await Promise.all([
-      db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
-      db.execute(`SELECT * FROM info_items ORDER BY updated_at DESC LIMIT 100`),
-      readSettings(db),
+    const [verRes, resolvedProfile] = await Promise.all([
+      db.execute({
+        sql: `SELECT key, value FROM settings WHERE key IN ('catalog_version', 'staff_version')`,
+        args: []
+      }),
       auth.ok && viewerId > 0 ? readViewerProfile(db, viewerId) : Promise.resolve(null)
     ]);
-    viewerProfile = resolvedProfile;
 
+    const viewerProfile = resolvedProfile;
     const includeVip = isAdminViewer || (viewerProfile?.confirmedLevel ?? 0) >= 5;
+    const verMap = new Map(verRes.rows.map((r) => [r.key, String(r.value || '').trim()]));
+    const rawCatalogVer = verMap.get('catalog_version') || 'v1';
+    const scopedCatalogVersion = `${rawCatalogVer}${includeVip ? '_vip' : '_std'}${isAdminViewer ? '_adm' : ''}`;
+    const serverStaffVersion = verMap.get('staff_version') || rawCatalogVer;
+
+    if (knownVersion && knownVersion === scopedCatalogVersion && !isStaffPoll) {
+      const settings = await readSettings(db);
+      const safeSettings = isAdminViewer
+        ? { ...settings, botUsername }
+        : {
+            managerUsername: settings.managerUsername,
+            meetupNote: settings.meetupNote,
+            botUsername
+          };
+      return res.status(200).json({
+        ok: true,
+        configured: true,
+        viewerId,
+        role,
+        catalogVersion: scopedCatalogVersion,
+        staffVersion: serverStaffVersion,
+        catalogUnchanged: true,
+        viewerProfile,
+        settings: safeSettings
+      });
+    }
+
+    const [productsRes, infoRes, settings] = await Promise.all([
+      db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+      db.execute(`SELECT * FROM info_items ORDER BY updated_at DESC LIMIT 100`),
+      readSettings(db)
+    ]);
 
     const safeSettings = isAdminViewer
       ? { ...settings, botUsername }
@@ -78,6 +135,9 @@ export default async function handler(req, res) {
       configured: true,
       viewerId,
       role,
+      catalogVersion: scopedCatalogVersion,
+      staffVersion: serverStaffVersion,
+      catalogUnchanged: false,
       viewerProfile,
       products: productsRes.rows.map((row) =>
         mapProductRow(row, { includeInternal: isAdminViewer, includeVip })

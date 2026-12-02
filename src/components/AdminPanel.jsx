@@ -75,7 +75,8 @@ export default function AdminPanel({
   onDismissLocalSyncNotice,
   onSyncLocalToTurso,
   onOpenProduct,
-  requestedSection = ''
+  requestedSection = '',
+  syncTick = 0
 }) {
   const [section, setSection] = useState('products');
 
@@ -101,26 +102,37 @@ export default function AdminPanel({
   const [orderPayMethods, setOrderPayMethods] = useState({});
   const [expandedRefParents, setExpandedRefParents] = useState({});
 
-  const loadOrdersAndReferrals = useCallback(async () => {
-    if (!dbConfigured) return;
-    setOrdersLoading(true);
-    setOrdersError('');
-    try {
-      const data = await fetchOrdersAndReferrals();
-      setOrdersData(Array.isArray(data.orders) ? data.orders : []);
-      setReferralTree(Array.isArray(data.referralTree) ? data.referralTree : []);
-    } catch (err) {
-      setOrdersError(err?.message || 'Не удалось загрузить заказы и рефералку');
-    } finally {
-      setOrdersLoading(false);
-    }
-  }, [dbConfigured]);
+  const loadOrdersAndReferrals = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!dbConfigured) return;
+      if (!silent) setOrdersLoading(true);
+      setOrdersError('');
+      try {
+        const data = await fetchOrdersAndReferrals();
+        setOrdersData(Array.isArray(data.orders) ? data.orders : []);
+        setReferralTree(Array.isArray(data.referralTree) ? data.referralTree : []);
+      } catch (err) {
+        if (!silent) {
+          setOrdersError(err?.message || 'Не удалось загрузить заказы и рефералку');
+        }
+      } finally {
+        if (!silent) setOrdersLoading(false);
+      }
+    },
+    [dbConfigured]
+  );
 
   useEffect(() => {
     if (dbConfigured) {
       loadOrdersAndReferrals();
     }
   }, [dbConfigured, loadOrdersAndReferrals]);
+
+  useEffect(() => {
+    if (dbConfigured && syncTick > 0) {
+      loadOrdersAndReferrals({ silent: true });
+    }
+  }, [dbConfigured, syncTick, loadOrdersAndReferrals]);
   const [adminSearch, setAdminSearch] = useState('');
 
   const [editingProduct, setEditingProduct] = useState(null);

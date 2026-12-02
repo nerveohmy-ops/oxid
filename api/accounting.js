@@ -17,7 +17,9 @@ import {
   computeProductStockValue,
   readSettings,
   resolveAccountingChatId,
-  recordAuditLog
+  recordAuditLog,
+  bumpCatalogVersion,
+  bumpStaffVersion
 } from '../lib/turso.js';
 import { fetchChannelProductsToImport } from '../lib/channelImport.js';
 
@@ -472,7 +474,11 @@ export default async function handler(req, res) {
           notifyPromise = notifyAccountingGroup(chatId, lines.join('\n'));
         }
 
-        const [, notifyResult] = await Promise.all([auditPromise, notifyPromise]);
+        const [, notifyResult] = await Promise.all([
+          auditPromise,
+          notifyPromise,
+          linkedProduct ? bumpCatalogVersion(db) : bumpStaffVersion(db)
+        ]);
 
         return res.status(200).json({
           ok: true,
@@ -566,7 +572,11 @@ export default async function handler(req, res) {
             )
           : Promise.resolve();
 
-        await Promise.all([auditPromise, notifyPromise]);
+        await Promise.all([
+          auditPromise,
+          notifyPromise,
+          target.productId ? bumpCatalogVersion(db) : bumpStaffVersion(db)
+        ]);
 
         return res.status(200).json({
           ok: true,
@@ -667,7 +677,11 @@ export default async function handler(req, res) {
               )
             : Promise.resolve();
 
-        await Promise.all([auditPromise, notifyPromise]);
+        await Promise.all([
+          auditPromise,
+          notifyPromise,
+          target.productId ? bumpCatalogVersion(db) : bumpStaffVersion(db)
+        ]);
 
         return res.status(200).json({
           ok: true,
@@ -704,7 +718,8 @@ export default async function handler(req, res) {
 
         const [entriesRes, productsRes] = await Promise.all([
           db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
-          db.execute(ACCOUNTING_PRODUCT_SELECT)
+          db.execute(ACCOUNTING_PRODUCT_SELECT),
+          bumpCatalogVersion(db)
         ]);
         const entries = entriesRes.rows.map(mapAccountingRow);
         const products = productsRes.rows.map(mapAccountingProductRow);
@@ -761,6 +776,7 @@ export default async function handler(req, res) {
         const [entriesRes, productsRes] = await Promise.all([
           db.execute(`SELECT * FROM accounting_entries ORDER BY created_at DESC LIMIT 1000`),
           db.execute(ACCOUNTING_PRODUCT_SELECT),
+          bumpCatalogVersion(db),
           recordAuditLog(db, {
             actor,
             action: 'accounting_sync_tg',

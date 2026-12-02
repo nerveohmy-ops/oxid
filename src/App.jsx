@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { Plus, MessageCircle, SearchX, Package, AlertCircle, X, ShoppingBag, Check, ArrowUp } from 'lucide-react';
 import { store, reconcileCartWithProducts } from './utils/store';
 import { SEED_PRODUCTS } from './data/seedProducts';
@@ -76,13 +76,23 @@ const sameProductSnapshot = (a, b) => {
 };
 
 export default function App() {
+  const [initialCache] = useState(() => store.getCatalogCache());
   const [localSavedProducts, setLocalSavedProducts] = useState(() => store.getProducts());
   const [products, setProducts] = useState(() => {
+    if (Array.isArray(initialCache?.products) && initialCache.products.length > 0) {
+      return initialCache.products;
+    }
     const saved = store.getProducts();
     return saved.length > 0 ? saved : SEED_PRODUCTS;
   });
-  const [infoItems, setInfoItems] = useState(() => store.getInfoItems());
-  const [settings, setSettings] = useState(() => store.getSettings());
+  const [infoItems, setInfoItems] = useState(() =>
+    Array.isArray(initialCache?.infoItems) ? initialCache.infoItems : store.getInfoItems()
+  );
+  const [settings, setSettings] = useState(() =>
+    initialCache?.settings
+      ? { ...store.getSettings(), ...initialCache.settings }
+      : store.getSettings()
+  );
   const [cart, setCart] = useState(() =>
     store
       .getCart()
@@ -123,6 +133,7 @@ export default function App() {
   const [activeBrand, setActiveBrand] = useState('all');
   const [availabilityFilter, setAvailabilityFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [sortBy, setSortBy] = useState('newest');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
@@ -184,75 +195,151 @@ export default function App() {
   const catalogRef = useRef(null);
   const loadMoreRef = useRef(null);
   const lastSyncRef = useRef(0);
+  const catalogVersionRef = useRef(
+    typeof initialCache?.catalogVersion === 'string' ? initialCache.catalogVersion : ''
+  );
+  const staffVersionRef = useRef('');
+  const syncInFlightRef = useRef(false);
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = isAdmin;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const [staffSyncTick, setStaffSyncTick] = useState(0);
   const cartToastTimerRef = useRef(null);
 
-  const syncCatalogFromServer = useCallback(async (force = false) => {
-    const now = Date.now();
-    if (!force && now - lastSyncRef.current < 30000) return;
-    lastSyncRef.current = now;
+  const syncCatalogFromServer = useCallback(
+    async (force = false, { silent = false, staffPoll = false } = {}) => {
+      const now = Date.now();
+      if (!force && now - lastSyncRef.current < 30000) return;
+      if (staffPoll && syncInFlightRef.current) return;
+      lastSyncRef.current = now;
+      syncInFlightRef.current = true;
 
-    setIsRefreshing(true);
-    const incomingRefId = detectIncomingReferralId();
-    const data = await fetchCatalogBootstrap(incomingRefId);
-    setIsRefreshing(false);
-    setBootstrapDone(true);
-
-    if (data?.networkError) {
-      setSyncError('Нет соединения с сервером. Проверьте интернет и обновите страницу.');
-      return;
-    }
-
-    if (data?.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
-    if (!data?.configured) return;
-
-    setDbConfigured(true);
-    if (data.dbError) {
-      setDbError(data.dbError);
-      setSyncError(`Ошибка базы данных: ${data.dbError}`);
-      return;
-    }
-
-    setDbError('');
-    setServerRole(data.role ?? null);
-    setViewerProfile(data.viewerProfile ?? null);
-    const serverProducts = data.products || [];
-    setProducts(serverProducts);
-    setInfoItems(data.infoItems || []);
-    if (data.settings) setSettings(data.settings);
-
-    setCart((prevCart) => {
-      if (prevCart.length === 0) return prevCart;
-      const { nextCart, removedNames, priceUpdated } = reconcileCartWithProducts(
-        prevCart,
-        serverProducts
-      );
-      if (removedNames.length > 0) {
-        setCartNotice(`Убраны из корзины (нет в каталоге): ${removedNames.join(', ')}`);
-      } else if (priceUpdated) {
-        setCartNotice('Цены в корзине обновлены по актуальному каталогу.');
+      if (!silent) setIsRefreshing(true);
+      let data;
+      try {
+        const incomingRefId = detectIncomingReferralId();
+        data = await fetchCatalogBootstrap({
+          referralId: incomingRefId,
+          knownVersion: catalogVersionRef.current,
+          knownStaffVersion: staffVersionRef.current,
+          staffPoll
+        });
+      } finally {
+        syncInFlightRef.current = false;
+        if (!silent) setIsRefreshing(false);
+        setBootstrapDone(true);
       }
-      return nextCart;
-    });
-  }, []);
+
+      if (data?.networkError) {
+        if (!silent) {
+          setSyncError('Нет соединения с сервером. Проверьте интернет и обновите страницу.');
+        }
+        return;
+      }
+
+      if (data?.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+      if (!data?.configured) return;
+
+      setDbConfigured(true);
+      if (data.dbError) {
+        if (!silent) {
+          setDbError(data.dbError);
+          setSyncError(`Ошибка базы данных: ${data.dbError}`);
+        }
+        return;
+      }
+
+      if (data.staffUnchanged) {
+        if (typeof data.staffVersion === 'string' && data.staffVersion) {
+          staffVersionRef.current = data.staffVersion;
+        }
+        return;
+      }
+
+      setDbError('');
+      setServerRole(data.role ?? null);
+      if (data.viewerProfile !== undefined) {
+        setViewerProfile(data.viewerProfile ?? null);
+      }
+      if (typeof data.catalogVersion === 'string' && data.catalogVersion) {
+        catalogVersionRef.current = data.catalogVersion;
+      }
+      if (typeof data.staffVersion === 'string' && data.staffVersion) {
+        if (staffVersionRef.current && staffVersionRef.current !== data.staffVersion) {
+          setStaffSyncTick((t) => t + 1);
+        }
+        staffVersionRef.current = data.staffVersion;
+      }
+
+      if (!data.catalogUnchanged) {
+        const serverProducts = data.products || [];
+        const serverInfo = data.infoItems || [];
+        const serverSettings = data.settings || settings;
+        setProducts(serverProducts);
+        setInfoItems(serverInfo);
+        if (data.settings) setSettings(data.settings);
+        store.saveCatalogCache({
+          catalogVersion: catalogVersionRef.current,
+          products: serverProducts,
+          infoItems: serverInfo,
+          settings: serverSettings
+        });
+
+        setCart((prevCart) => {
+          if (prevCart.length === 0) return prevCart;
+          const { nextCart, removedNames, priceUpdated } = reconcileCartWithProducts(
+            prevCart,
+            serverProducts
+          );
+          if (removedNames.length > 0) {
+            setCartNotice(`Убраны из корзины (нет в каталоге): ${removedNames.join(', ')}`);
+          } else if (priceUpdated) {
+            setCartNotice('Цены в корзине обновлены по актуальному каталогу.');
+          }
+          return nextCart;
+        });
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     initTelegramApp();
     syncCatalogFromServer(true);
 
-    const handleFocusOrVisible = () => {
+    const handleVisible = () => {
       if (document.visibilityState === 'visible') {
-        syncCatalogFromServer(false);
+        if (
+          isAdminRef.current &&
+          (activeTabRef.current === 'admin' || activeTabRef.current === 'accounting')
+        ) {
+          syncCatalogFromServer(true, { silent: true, staffPoll: true });
+        } else {
+          syncCatalogFromServer(false, { silent: true });
+        }
       }
     };
 
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
-    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleVisible);
     return () => {
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
-      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleVisible);
       if (cartToastTimerRef.current) clearTimeout(cartToastTimerRef.current);
     };
   }, [syncCatalogFromServer]);
+
+  // Real-time-like silent 4s smart polling while on Admin or Accounting tab
+  useEffect(() => {
+    if ((activeTab !== 'admin' && activeTab !== 'accounting') || !isAdmin || !dbConfigured) {
+      return undefined;
+    }
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncCatalogFromServer(true, { silent: true, staffPoll: true });
+      }
+    }, 4000);
+    return () => clearInterval(intervalId);
+  }, [activeTab, isAdmin, dbConfigured, syncCatalogFromServer]);
 
   useEffect(() => {
     if ((activeTab === 'admin' || activeTab === 'accounting') && role !== ROLES.ADMIN) {
@@ -329,9 +416,9 @@ export default function App() {
 
   useEffect(() => {
     const isLocked = Boolean(selectedProduct || cartOpen);
-    document.body.style.overflow = isLocked ? 'hidden' : '';
+    document.documentElement.classList.toggle('modal-scroll-lock', isLocked);
     return () => {
-      document.body.style.overflow = '';
+      document.documentElement.classList.remove('modal-scroll-lock');
     };
   }, [selectedProduct, cartOpen]);
 
@@ -360,7 +447,7 @@ export default function App() {
   }, [brands, activeBrand]);
 
   const filteredProducts = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = deferredSearchQuery.trim().toLowerCase();
     const min = minPrice !== '' ? Number(minPrice) : null;
     const max = maxPrice !== '' ? Number(maxPrice) : null;
 
@@ -395,7 +482,7 @@ export default function App() {
     }
 
     return sorted;
-  }, [products, activeCategory, activeBrand, availabilityFilter, searchQuery, sortBy, minPrice, maxPrice]);
+  }, [products, activeCategory, activeBrand, availabilityFilter, deferredSearchQuery, sortBy, minPrice, maxPrice]);
 
   const hasActiveFilters =
     activeCategory !== 'all' ||
@@ -542,6 +629,9 @@ export default function App() {
       setSyncError('');
       await sendAdminAction(action, payload);
       applyLocal();
+      catalogVersionRef.current = '';
+      staffVersionRef.current = '';
+      syncCatalogFromServer(true, { silent: true });
       return { ok: true };
     } catch (err) {
       haptic.error();
@@ -944,11 +1034,12 @@ export default function App() {
             <AccountingView
               products={products}
               dbConfigured={dbConfigured}
+              syncTick={staffSyncTick}
               onSaveProduct={handleSaveProduct}
               onProductsUpdated={(lightProducts) => {
                 const byId = new Map(lightProducts.map((lp) => [lp.id, lp]));
-                setProducts((prev) =>
-                  prev.map((p) => {
+                setProducts((prev) => {
+                  const next = prev.map((p) => {
                     const patch = byId.get(p.id);
                     return patch
                       ? {
@@ -961,8 +1052,15 @@ export default function App() {
                           variantStock: patch.variantStock ?? p.variantStock
                         }
                       : p;
-                  })
-                );
+                  });
+                  store.saveCatalogCache({
+                    catalogVersion: catalogVersionRef.current,
+                    products: next,
+                    infoItems,
+                    settings
+                  });
+                  return next;
+                });
               }}
               onGoToAdminSettings={() => {
                 setAdminRequestedSection('settings');
@@ -997,6 +1095,7 @@ export default function App() {
             onSyncLocalToTurso={handleSyncLocalToTurso}
             onOpenProduct={setSelectedProduct}
             requestedSection={adminRequestedSection}
+            syncTick={staffSyncTick}
             />
           </div>
         )}

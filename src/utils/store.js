@@ -5,7 +5,8 @@ const STORAGE_KEYS = {
   INFO_ITEMS: 'oxid_info_items_v1',
   SETTINGS: 'oxid_settings_v2',
   CART: 'oxid_cart_v1',
-  FAVORITES: 'oxid_favorites_v1'
+  FAVORITES: 'oxid_favorites_v1',
+  CATALOG_CACHE: 'oxid_catalog_cache_v1'
 };
 
 export const DEFAULT_SETTINGS = {
@@ -53,7 +54,16 @@ export const store = {
   saveCart: (cart) => saveJson(STORAGE_KEYS.CART, cart),
 
   getFavorites: () => loadJson(STORAGE_KEYS.FAVORITES, []),
-  saveFavorites: (favs) => saveJson(STORAGE_KEYS.FAVORITES, favs)
+  saveFavorites: (favs) => saveJson(STORAGE_KEYS.FAVORITES, favs),
+
+  getCatalogCache: () => loadJson(STORAGE_KEYS.CATALOG_CACHE, null),
+  saveCatalogCache: (cache) => {
+    try {
+      return saveJson(STORAGE_KEYS.CATALOG_CACHE, cache);
+    } catch {
+      return false;
+    }
+  }
 };
 
 export const formatPrice = (val) => {

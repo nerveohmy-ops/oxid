@@ -125,6 +125,7 @@ const computeWindowSummary = (entries, periodId) => {
 export default function AccountingView({
   products = [],
   dbConfigured = false,
+  syncTick = 0,
   onSaveProduct,
   onProductsUpdated,
   onGoToAdminSettings
@@ -184,35 +185,46 @@ export default function AccountingView({
     setTimeout(() => setToastMsg((prev) => (prev === msg ? '' : prev)), 3200);
   }, []);
 
-  const loadData = useCallback(async () => {
-    if (!dbConfigured) {
-      setIsLoading(false);
-      setLoadError('База данных не настроена (проверьте TURSO_DATABASE_URL).');
-      return;
-    }
-    setIsLoading(true);
-    setLoadError('');
-    try {
-      const data = await fetchAccountingData();
-      setEntries(Array.isArray(data.entries) ? data.entries : []);
-      if (Array.isArray(data.products)) {
-        setServerProducts(data.products);
-        onProductsUpdated?.(data.products);
+  const loadData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!dbConfigured) {
+        setIsLoading(false);
+        setLoadError('База данных не настроена (проверьте TURSO_DATABASE_URL).');
+        return;
       }
-      setSummary(data.summary || null);
-      setKnownHolders(Array.isArray(data.knownHolders) ? data.knownHolders : []);
-      setCurrentActorLabel(data.currentActorLabel || '');
-      setNotificationConfigured(Boolean(data.notificationConfigured));
-    } catch (err) {
-      setLoadError(err?.message || 'Не удалось загрузить данные учёта');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [dbConfigured, onProductsUpdated]);
+      if (!silent) setIsLoading(true);
+      setLoadError('');
+      try {
+        const data = await fetchAccountingData();
+        setEntries(Array.isArray(data.entries) ? data.entries : []);
+        if (Array.isArray(data.products)) {
+          setServerProducts(data.products);
+          onProductsUpdated?.(data.products);
+        }
+        setSummary(data.summary || null);
+        setKnownHolders(Array.isArray(data.knownHolders) ? data.knownHolders : []);
+        setCurrentActorLabel(data.currentActorLabel || '');
+        setNotificationConfigured(Boolean(data.notificationConfigured));
+      } catch (err) {
+        if (!silent) {
+          setLoadError(err?.message || 'Не удалось загрузить данные учёта');
+        }
+      } finally {
+        if (!silent) setIsLoading(false);
+      }
+    },
+    [dbConfigured, onProductsUpdated]
+  );
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (syncTick > 0) {
+      loadData({ silent: true });
+    }
+  }, [syncTick, loadData]);
 
   useEffect(() => {
     if (!modalOpen) return;

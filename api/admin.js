@@ -14,7 +14,8 @@ import {
   readSettings,
   recordAuditLog,
   sanitizeVariantStockMap,
-  sumVariantStockQty
+  sumVariantStockQty,
+  bumpCatalogVersion
 } from '../lib/turso.js';
 import { fetchChannelProductsToImport } from '../lib/channelImport.js';
 
@@ -328,12 +329,15 @@ export default async function handler(req, res) {
           return res.status(400).json({ ok: false, error: check.error });
         }
         await db.execute(buildProductStatement(check.value));
-        await recordAuditLog(db, {
-          actor,
-          action: 'save_product',
-          targetId: check.value.id,
-          details: { name: check.value.name, price: check.value.price }
-        });
+        await Promise.all([
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'save_product',
+            targetId: check.value.id,
+            details: { name: check.value.name, price: check.value.price }
+          })
+        ]);
         return res.status(200).json({ ok: true });
       }
 
@@ -368,11 +372,14 @@ export default async function handler(req, res) {
           }
         }
 
-        await recordAuditLog(db, {
-          actor,
-          action: 'sync_products',
-          details: { syncedCount: validProducts.length, skippedCount }
-        });
+        await Promise.all([
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'sync_products',
+            details: { syncedCount: validProducts.length, skippedCount }
+          })
+        ]);
 
         return res.status(200).json({
           ok: true,
@@ -390,11 +397,14 @@ export default async function handler(req, res) {
           sql: `DELETE FROM products WHERE id = ?`,
           args: [idCheck.value]
         });
-        await recordAuditLog(db, {
-          actor,
-          action: 'delete_product',
-          targetId: idCheck.value
-        });
+        await Promise.all([
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'delete_product',
+            targetId: idCheck.value
+          })
+        ]);
         return res.status(200).json({ ok: true });
       }
 
@@ -404,12 +414,15 @@ export default async function handler(req, res) {
           return res.status(400).json({ ok: false, error: check.error });
         }
         await db.execute(buildInfoStatement(check.value));
-        await recordAuditLog(db, {
-          actor,
-          action: 'save_info',
-          targetId: check.value.id,
-          details: { title: check.value.title }
-        });
+        await Promise.all([
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'save_info',
+            targetId: check.value.id,
+            details: { title: check.value.title }
+          })
+        ]);
         return res.status(200).json({ ok: true });
       }
 
@@ -422,11 +435,14 @@ export default async function handler(req, res) {
           sql: `DELETE FROM info_items WHERE id = ?`,
           args: [idCheck.value]
         });
-        await recordAuditLog(db, {
-          actor,
-          action: 'delete_info',
-          targetId: idCheck.value
-        });
+        await Promise.all([
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'delete_info',
+            targetId: idCheck.value
+          })
+        ]);
         return res.status(200).json({ ok: true });
       }
 
@@ -448,15 +464,18 @@ export default async function handler(req, res) {
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
           args: [JSON.stringify(check.value)]
         });
-        await recordAuditLog(db, {
-          actor,
-          action: 'save_settings',
-          targetId: 'main',
-          details: {
-            managerUsername: check.value.managerUsername,
-            hasAccountingChatId: Boolean(check.value.accountingChatId)
-          }
-        });
+        await Promise.all([
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'save_settings',
+            targetId: 'main',
+            details: {
+              managerUsername: check.value.managerUsername,
+              hasAccountingChatId: Boolean(check.value.accountingChatId)
+            }
+          })
+        ]);
         return res.status(200).json({ ok: true, settings: check.value });
       }
 
@@ -523,15 +542,18 @@ export default async function handler(req, res) {
           await db.batch(stmts, 'write');
         }
 
-        await recordAuditLog(db, {
-          actor,
-          action: 'import_backup',
-          details: {
-            products: validatedProducts.length,
-            infoItems: validatedInfo.length,
-            hasSettings: Boolean(validatedSettings)
-          }
-        });
+        await Promise.all([
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'import_backup',
+            details: {
+              products: validatedProducts.length,
+              infoItems: validatedInfo.length,
+              hasSettings: Boolean(validatedSettings)
+            }
+          })
+        ]);
 
         return res.status(200).json({ ok: true });
       }
@@ -551,13 +573,15 @@ export default async function handler(req, res) {
           }
         }
 
-        const freshRes = await db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`);
-
-        await recordAuditLog(db, {
-          actor,
-          action: 'import_channel',
-          details: { importedCount: imported.length, updatedCount: updated.length, skippedCount }
-        });
+        const [freshRes] = await Promise.all([
+          db.execute(`SELECT * FROM products ORDER BY created_at DESC LIMIT 1000`),
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'import_channel',
+            details: { importedCount: imported.length, updatedCount: updated.length, skippedCount }
+          })
+        ]);
 
         return res.status(200).json({
           ok: true,

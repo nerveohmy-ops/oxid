@@ -15,7 +15,9 @@ import {
   resolveAccountingChatId,
   upsertUserProfile,
   readViewerProfile,
-  recordAuditLog
+  recordAuditLog,
+  bumpCatalogVersion,
+  bumpStaffVersion
 } from '../lib/turso.js';
 import {
   MIN_REFERRAL_ORDER_AMOUNT,
@@ -368,7 +370,10 @@ export default async function handler(req, res) {
         await notifyGroup(chatId, lines.join('\n'));
       }
 
-      const viewerProfile = await readViewerProfile(db, viewerId);
+      const [, viewerProfile] = await Promise.all([
+        bumpStaffVersion(db),
+        readViewerProfile(db, viewerId)
+      ]);
       return res.status(200).json({
         ok: true,
         order: {
@@ -529,6 +534,7 @@ export default async function handler(req, res) {
         const [adminData, settings] = await Promise.all([
           fetchAdminOrdersPayload(db),
           readSettings(db),
+          bumpCatalogVersion(db),
           recordAuditLog(db, {
             actor,
             action: 'confirm_order',
@@ -564,12 +570,15 @@ export default async function handler(req, res) {
           sql: `UPDATE orders SET status = 'cancelled', resolved_at = ?, resolved_by = ? WHERE id = ? AND status = 'pending'`,
           args: [resolvedAt, actorLabel, orderId]
         });
-        await recordAuditLog(db, {
-          actor,
-          action: 'cancel_order',
-          targetId: orderId
-        });
-        const adminData = await fetchAdminOrdersPayload(db);
+        const [adminData] = await Promise.all([
+          fetchAdminOrdersPayload(db),
+          bumpStaffVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'cancel_order',
+            targetId: orderId
+          })
+        ]);
         return res.status(200).json({ ok: true, ...adminData });
       }
 
@@ -585,14 +594,16 @@ export default async function handler(req, res) {
           args: [level, new Date().toISOString(), targetTgId]
         });
 
-        await recordAuditLog(db, {
-          actor,
-          action: 'approve_referral_level',
-          targetId: String(targetTgId),
-          details: { level }
-        });
-
-        const adminData = await fetchAdminOrdersPayload(db);
+        const [adminData] = await Promise.all([
+          fetchAdminOrdersPayload(db),
+          bumpCatalogVersion(db),
+          recordAuditLog(db, {
+            actor,
+            action: 'approve_referral_level',
+            targetId: String(targetTgId),
+            details: { level }
+          })
+        ]);
         return res.status(200).json({ ok: true, ...adminData });
       }
 

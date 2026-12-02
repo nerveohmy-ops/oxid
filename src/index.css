@@ -18,6 +18,7 @@
   html {
     background-color: #06070a;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
   }
 
   body {
@@ -27,10 +28,21 @@
     color: #f8fafc;
     font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
     user-select: none;
-    touch-action: manipulation;
+    touch-action: pan-y manipulation;
     letter-spacing: -0.01em;
-    overscroll-behavior-y: contain;
+    overflow-x: clip;
   }
+
+  @media (hover: hover) and (pointer: fine) {
+    html.modal-scroll-lock,
+    html.modal-scroll-lock body {
+      overflow: hidden;
+    }
+  }
+}
+
+.product-card-opt {
+  contain: layout style;
 }
 
 /* Custom subtle steel scrollbar */

@@ -81,7 +81,7 @@ function ProductCard({
         haptic.light();
         onSelectProduct(product);
       }}
-      className="group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-[transform,border-color] duration-200 ease-out active:scale-[0.985] cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      className="product-card-opt group flex flex-col rounded-2xl bg-[#0c0e14] border border-white/10 hover:border-white/25 overflow-hidden transition-[transform,border-color] duration-200 ease-out active:scale-[0.985] cursor-pointer shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
     >
       {/* Full-bleed Photo Stage */}
       <div className="relative aspect-[4/4.3] bg-[#12151e] overflow-hidden">

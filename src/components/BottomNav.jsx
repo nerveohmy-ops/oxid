@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { LayoutGrid, Heart, ShoppingBag, User, Shield, Wallet } from 'lucide-react';
 import { haptic } from '../utils/telegram';
 import { ROLES } from '../utils/roles';
 
-export default function BottomNav({
+function BottomNav({
   activeTab,
   onSelectTab,
   cartCount,
@@ -25,10 +25,32 @@ export default function BottomNav({
       : [])
   ];
 
+  const activeIndex = tabs.findIndex((t) => t.id === activeTab);
+
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none safe-pb px-3 pb-2.5">
-      <nav className="pointer-events-auto max-w-md mx-auto rounded-2xl bg-[#0b0d14]/95 border border-white/15 shadow-[0_14px_40px_rgba(0,0,0,0.85)] px-1.5 py-1.5">
-        <div className="flex items-center justify-around gap-1">
+    <div
+      className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none px-3 pt-3 bg-gradient-to-t from-[#06070a] via-[#06070a]/75 to-transparent"
+      style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
+    >
+      <nav
+        aria-label="Основная навигация"
+        className="pointer-events-auto max-w-md mx-auto rounded-full bg-[#0b0d14]/[0.97] border border-white/15 shadow-[0_14px_36px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.08)] p-1.5"
+      >
+        <div
+          className="relative grid items-center"
+          style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+        >
+          {activeIndex >= 0 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 bottom-0 left-0 rounded-full bg-white transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+              style={{
+                width: `${100 / tabs.length}%`,
+                transform: `translate3d(${activeIndex * 100}%, 0, 0)`
+              }}
+            />
+          )}
+
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -41,16 +63,18 @@ export default function BottomNav({
                   haptic.select();
                   onSelectTab(tab.id);
                 }}
-                className={`relative flex flex-col items-center justify-center flex-1 min-w-0 py-1.5 px-1 rounded-xl transition-[background-color,color,transform] duration-200 active:scale-95 cursor-pointer ${
-                  isActive
-                    ? 'bg-white/12 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
-                    : 'text-[#778090] hover:text-[#cbd5e1]'
+                className={`relative z-10 flex flex-col items-center justify-center h-11 min-w-0 px-1 rounded-full transition-[color,transform] duration-150 active:scale-90 cursor-pointer ${
+                  isActive ? 'text-[#050608]' : 'text-[#7e8696] hover:text-[#cbd5e1]'
                 }`}
               >
                 <div className="relative">
                   <Icon className="w-4 h-4 shrink-0" />
                   {tab.hasBadge && (
-                    <span className="absolute -top-1 -right-1 w-1.5 h-1.5 bg-[#e2e8f0] rounded-full" />
+                    <span
+                      className={`absolute -top-1 -right-1 w-1.5 h-1.5 rounded-full ${
+                        isActive ? 'bg-[#050608]' : 'bg-[#e2e8f0]'
+                      }`}
+                    />
                   )}
                   {tab.badgeText && (
                     <span className="absolute -top-1.5 -right-2.5 min-w-[14px] h-[14px] chrome-btn text-[9px] font-mono-num font-bold rounded-md flex items-center justify-center px-0.5">
@@ -59,8 +83,8 @@ export default function BottomNav({
                   )}
                 </div>
                 <span
-                  className={`text-[9px] sm:text-[10px] mt-1 tracking-tight leading-none truncate max-w-full ${
-                    isActive ? 'font-semibold text-white' : 'text-[#778090]'
+                  className={`text-[9px] sm:text-[10px] mt-0.5 tracking-tight leading-none truncate max-w-full ${
+                    isActive ? 'font-bold text-[#050608]' : 'text-[#7e8696]'
                   }`}
                 >
                   <span className="sm:hidden">{isAdmin ? tab.shortLabel : tab.label}</span>
@@ -74,3 +98,5 @@ export default function BottomNav({
     </div>
   );
 }
+
+export default memo(BottomNav);
