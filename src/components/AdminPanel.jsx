@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Plus,
@@ -24,61 +24,32 @@ import {
 } from 'lucide-react';
 import { CATEGORIES, DEFAULT_VARIANTS, getCategoryName } from '../data/products';
 import { compressImageFile, formatPrice } from '../utils/store';
-import { haptic, registerBackHandler } from '../utils/telegram';
+import { haptic, openTelegramLink, registerBackHandler } from '../utils/telegram';
 import { fetchOrdersAndReferrals, sendOrderAction } from '../utils/api';
 import { MIN_REFERRAL_ORDER_AMOUNT } from '../../lib/referrals';
 
-function ReferralParticipant({ user, onSelect }) {
-  const label = user.username ? `@${user.username}` : user.firstName || `id:${user.tgId}`;
+function ReferralParticipant({ user }) {
+  const username = String(user.username ?? '').trim().replace(/^@/, '');
+  const tgId = String(user.tgId ?? '');
+  const label = username ? `@${username}` : user.firstName || `id:${tgId}`;
+  const hasUsername = /^[a-zA-Z0-9_]+$/.test(username);
+  const href = hasUsername
+    ? `https://t.me/${username}`
+    : /^\d+$/.test(tgId) ? `tg://user?id=${tgId}` : null;
+
+  if (!href) return <span className="font-semibold text-white">{label}</span>;
+
   return (
-    <button
-      type="button"
-      className="font-semibold text-white underline underline-offset-2 hover:text-[#94a3b8] cursor-pointer"
-      onClick={() => onSelect(user.tgId)}
+    <a
+      href={href}
+      className="font-semibold text-white underline underline-offset-2 hover:text-[#94a3b8]"
+      onClick={hasUsername ? (event) => {
+        event.preventDefault();
+        openTelegramLink(href);
+      } : undefined}
     >
       {label}
-    </button>
-  );
-}
-
-function ReferralParticipantCard({ user, inviter, children, onSelect, onClose }) {
-  const dialogRef = useRef(null);
-  useEffect(() => {
-    dialogRef.current.showModal();
-  }, []);
-
-  return createPortal(
-    <dialog
-      ref={dialogRef}
-      onClose={onClose}
-      aria-labelledby="referral-participant-title"
-      className="m-auto w-[calc(100%-2rem)] max-w-sm max-h-[85dvh] overflow-y-auto rounded-2xl border border-white/20 bg-[#101217] p-4 text-white backdrop:bg-black/70"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <h2 id="referral-participant-title" className="font-bold break-all">
-          {user.username ? `@${user.username}` : user.firstName || 'Участник'}
-        </h2>
-        <form method="dialog">
-          <button type="submit" className="cursor-pointer text-sm">Закрыть</button>
-        </form>
-      </div>
-      <p className="mt-1 text-xs text-[#94a3b8]">id:{user.tgId}</p>
-      <div className="mt-4 space-y-3 text-sm">
-        <div>
-          <p className="text-[#94a3b8]">Кто пригласил</p>
-          {inviter ? <ReferralParticipant user={inviter} onSelect={onSelect} /> : 'Нет данных'}
-        </div>
-        <div>
-          <p className="text-[#94a3b8]">Приглашённые ({children.length})</p>
-          <ul className="mt-1 space-y-1">
-            {children.map((child) => (
-              <li key={child.tgId}><ReferralParticipant user={child} onSelect={onSelect} /></li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </dialog>,
-    document.body
+    </a>
   );
 }
 
@@ -155,13 +126,6 @@ export default function AdminPanel({
   const [busyRefTgId, setBusyRefTgId] = useState(0);
   const [orderPayMethods, setOrderPayMethods] = useState({});
   const [expandedRefParents, setExpandedRefParents] = useState({});
-  const [selectedRefTgId, setSelectedRefTgId] = useState(null);
-  const selectedRefParent = referralTree.find((parent) => parent.tgId === selectedRefTgId);
-  const selectedRefInviter = referralTree.find((parent) =>
-    parent.children.some((child) => child.tgId === selectedRefTgId)
-  );
-  const selectedRefUser = selectedRefParent ||
-    selectedRefInviter?.children.find((child) => child.tgId === selectedRefTgId);
 
   const loadOrdersAndReferrals = useCallback(
     async ({ silent = false } = {}) => {
@@ -1259,7 +1223,7 @@ export default function AdminPanel({
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Award className="w-4 h-4 text-white shrink-0" />
-                          <ReferralParticipant user={parent} onSelect={setSelectedRefTgId} />
+                          <ReferralParticipant user={parent} />
                           <span className="font-mono-num text-[11px] text-[#8f98a8]">
                             id:{parent.tgId}
                           </span>
@@ -1345,7 +1309,7 @@ export default function AdminPanel({
                                 >
                                   <div className="flex items-center justify-between text-[11px]">
                                     <span className="font-semibold text-white">
-                                      <ReferralParticipant user={child} onSelect={setSelectedRefTgId} />{' '}
+                                      <ReferralParticipant user={child} />{' '}
                                       <span className="text-[#7e8696] font-mono-num">
                                         (id:{child.tgId})
                                       </span>
@@ -1397,16 +1361,6 @@ export default function AdminPanel({
             </div>
           )}
         </div>
-      )}
-
-      {section === 'referrals' && selectedRefUser && (
-        <ReferralParticipantCard
-          user={selectedRefUser}
-          inviter={selectedRefInviter}
-          children={selectedRefParent?.children ?? []}
-          onSelect={setSelectedRefTgId}
-          onClose={() => setSelectedRefTgId(null)}
-        />
       )}
 
       {/* SECTION: INFO */}
