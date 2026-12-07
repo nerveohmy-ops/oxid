@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { getTelegramUser, haptic, openManagerChat, openTelegramLink } from '../utils/telegram';
 import { ROLES, getRoleLabel, isLocalDevEnvironment, canManageCatalog } from '../utils/roles';
-import { REFERRAL_LEVELS, MIN_REFERRAL_ORDER_AMOUNT } from '../../lib/referrals';
+import { REFERRAL_LEVELS, MIN_REFERRAL_ORDER_AMOUNT, getNextLevelConfig } from '../../lib/referrals';
 
 export default function ProfileView({
   role,
@@ -44,15 +44,32 @@ export default function ProfileView({
   const myTgId = Number(viewerProfile?.tgId || tgUser?.id || 0);
   const referralLink = myTgId > 0 ? `https://t.me/${botUsername}?start=ref_${myTgId}` : '';
 
-  const confirmedLevel = viewerProfile?.confirmedLevel ?? 0;
+  const confirmedLevel = Math.max(
+    0,
+    Math.min(5, Math.round(Number(viewerProfile?.confirmedLevel) || 0))
+  );
   const discountPercent = viewerProfile?.discountPercent ?? 0;
-  const qualifiedOrders = viewerProfile?.qualifiedOrders ?? 0;
-  const totalInvited = viewerProfile?.totalInvited ?? 0;
-  const eligibleLevel = viewerProfile?.eligibleLevel ?? 0;
-  const nextMin = viewerProfile?.nextLevelMinOrders ?? null;
-  const progressPct = nextMin
-    ? Math.min(100, Math.round((qualifiedOrders / nextMin) * 100))
-    : 100;
+  const qualifiedOrders = Math.max(0, Math.round(Number(viewerProfile?.qualifiedOrders) || 0));
+  const totalInvited = Math.max(0, Math.round(Number(viewerProfile?.totalInvited) || 0));
+  const eligibleLevel = Math.max(
+    0,
+    Math.min(5, Math.round(Number(viewerProfile?.eligibleLevel) || 0))
+  );
+  const fallbackNextCfg = confirmedLevel < 5 ? getNextLevelConfig(confirmedLevel) : null;
+  const nextMin =
+    confirmedLevel >= 5
+      ? null
+      : (viewerProfile?.nextLevelMinOrders ?? fallbackNextCfg?.minOrders ?? null);
+  const nextDiscountPercent =
+    confirmedLevel >= 5
+      ? 0
+      : (viewerProfile?.nextLevelDiscountPercent ?? fallbackNextCfg?.discountPercent ?? 0);
+  const progressPct =
+    confirmedLevel >= 5
+      ? 100
+      : nextMin && nextMin > 0
+        ? Math.min(100, Math.round((qualifiedOrders / nextMin) * 100))
+        : 0;
   const myOrders = Array.isArray(viewerProfile?.myOrders) ? viewerProfile.myOrders : [];
 
   const handleCopyRefLink = async () => {
@@ -153,9 +170,9 @@ export default function ProfileView({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px] text-[#94a3b8]">
             <span>
-              {nextMin
-                ? `До LVL ${confirmedLevel + 1} (${viewerProfile?.nextLevelDiscountPercent || 0}%): ${qualifiedOrders} / ${nextMin} заказов`
-                : 'Максимальный уровень LVL 5 достигнут'}
+              {confirmedLevel >= 5 || !nextMin
+                ? 'Максимальный уровень LVL 5 достигнут'
+                : `До LVL ${confirmedLevel + 1} (${nextDiscountPercent}%): ${qualifiedOrders} / ${nextMin} заказов`}
             </span>
             <span className="font-mono-num text-white">{progressPct}%</span>
           </div>

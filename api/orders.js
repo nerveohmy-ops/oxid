@@ -11,6 +11,7 @@ import {
   buildAccountingStatement,
   sanitizeVariantStockMap,
   sumVariantStockQty,
+  syncUnavailableVariantsWithStock,
   readSettings,
   resolveAccountingChatId,
   upsertUserProfile,
@@ -482,12 +483,14 @@ export default async function handler(req, res) {
 
           let unitCost = 0;
           if (prod) {
-            const vStock = sanitizeVariantStockMap(prod.variantStock);
+            const prevVStock = sanitizeVariantStockMap(prod.variantStock);
+            const prevStockQty = prod.stockQty || 0;
+            const vStock = sanitizeVariantStockMap(prevVStock);
             const hasVarMap = Object.keys(vStock).length > 0;
             const vCost = item.variant && vStock[item.variant]?.cost ? vStock[item.variant].cost : 0;
             unitCost = vCost > 0 ? vCost : prod.costPrice || 0;
 
-            let nextStockQty = prod.stockQty || 0;
+            let nextStockQty = prevStockQty;
             if (item.variant && (hasVarMap || vStock[item.variant] !== undefined)) {
               const cur = vStock[item.variant] || { qty: 0, cost: unitCost };
               vStock[item.variant] = { qty: Math.max(0, (cur.qty || 0) - qty), cost: cur.cost || 0 };
@@ -495,12 +498,21 @@ export default async function handler(req, res) {
             } else {
               nextStockQty = Math.max(0, nextStockQty - qty);
             }
+            const nextUnavailable = syncUnavailableVariantsWithStock({
+              variants: prod.variants,
+              unavailableVariants: prod.unavailableVariants,
+              prevVariantStock: prevVStock,
+              nextVariantStock: vStock,
+              prevStockQty,
+              nextStockQty
+            });
             prod.variantStock = vStock;
             prod.stockQty = nextStockQty;
+            prod.unavailableVariants = nextUnavailable;
 
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
-              args: [nextStockQty, JSON.stringify(vStock), prod.id]
+              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ?, unavailable_variants_json = ? WHERE id = ?`,
+              args: [nextStockQty, JSON.stringify(vStock), JSON.stringify(nextUnavailable), prod.id]
             });
           }
 

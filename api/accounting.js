@@ -14,6 +14,8 @@ import {
   buildProductStatement,
   sanitizeVariantStockMap,
   sumVariantStockQty,
+  syncUnavailableVariantsWithStock,
+  safeJsonParse,
   computeProductStockValue,
   readSettings,
   resolveAccountingChatId,
@@ -357,7 +359,8 @@ export default async function handler(req, res) {
         let nextStockQty = linkedProduct ? linkedProduct.stockQty : null;
 
         if (linkedProduct) {
-          const nextVariantStock = sanitizeVariantStockMap(linkedProduct.variantStock);
+          const prevVariantStock = sanitizeVariantStockMap(linkedProduct.variantStock);
+          const nextVariantStock = sanitizeVariantStockMap(prevVariantStock);
           const hasVariantMap = Object.keys(nextVariantStock).length > 0;
           const targetVarKey = variant || '';
 
@@ -375,9 +378,22 @@ export default async function handler(req, res) {
             } else {
               nextStockQty = Math.max(0, (linkedProduct.stockQty || 0) - quantity);
             }
+            const nextUnavailable = syncUnavailableVariantsWithStock({
+              variants: linkedProduct.variants,
+              unavailableVariants: linkedProduct.unavailableVariants,
+              prevVariantStock,
+              nextVariantStock,
+              prevStockQty: linkedProduct.stockQty || 0,
+              nextStockQty
+            });
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
-              args: [nextStockQty, JSON.stringify(nextVariantStock), linkedProduct.id]
+              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ?, unavailable_variants_json = ? WHERE id = ?`,
+              args: [
+                nextStockQty,
+                JSON.stringify(nextVariantStock),
+                JSON.stringify(nextUnavailable),
+                linkedProduct.id
+              ]
             });
           } else if (entryType === 'purchase') {
             const nextBaseCost = linkedProduct.costPrice > 0 ? linkedProduct.costPrice : unitCost;
@@ -396,9 +412,23 @@ export default async function handler(req, res) {
               : unitCost > 0
                 ? unitCost
                 : linkedProduct.costPrice || 0;
+            const nextUnavailable = syncUnavailableVariantsWithStock({
+              variants: linkedProduct.variants,
+              unavailableVariants: linkedProduct.unavailableVariants,
+              prevVariantStock,
+              nextVariantStock,
+              prevStockQty: linkedProduct.stockQty || 0,
+              nextStockQty
+            });
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ?, cost_price = ?, variant_stock_json = ? WHERE id = ?`,
-              args: [nextStockQty, updatedBaseCost, JSON.stringify(nextVariantStock), linkedProduct.id]
+              sql: `UPDATE products SET stock_qty = ?, cost_price = ?, variant_stock_json = ?, unavailable_variants_json = ? WHERE id = ?`,
+              args: [
+                nextStockQty,
+                updatedBaseCost,
+                JSON.stringify(nextVariantStock),
+                JSON.stringify(nextUnavailable),
+                linkedProduct.id
+              ]
             });
           }
         }
@@ -514,17 +544,15 @@ export default async function handler(req, res) {
 
         if (target.productId && (target.entryType === 'sale' || target.entryType === 'purchase')) {
           const prodRes = await db.execute({
-            sql: `SELECT stock_qty, variant_stock_json FROM products WHERE id = ? LIMIT 1`,
+            sql: `SELECT variants_json, unavailable_variants_json, stock_qty, variant_stock_json FROM products WHERE id = ? LIMIT 1`,
             args: [target.productId]
           });
           if (prodRes.rows[0]) {
+            const row = prodRes.rows[0];
             const delta = target.entryType === 'sale' ? target.quantity : -target.quantity;
-            let vStock = {};
-            try {
-              vStock = sanitizeVariantStockMap(JSON.parse(prodRes.rows[0].variant_stock_json || '{}'));
-            } catch {
-              vStock = {};
-            }
+            const prevVStock = sanitizeVariantStockMap(safeJsonParse(row.variant_stock_json, {}));
+            const vStock = { ...prevVStock };
+            const prevQty = Math.max(0, Math.round(Number(row.stock_qty) || 0));
             let revertedQty;
             if (target.variant && vStock[target.variant]) {
               vStock[target.variant] = {
@@ -533,12 +561,19 @@ export default async function handler(req, res) {
               };
               revertedQty = sumVariantStockQty(vStock);
             } else {
-              const curQty = Math.max(0, Math.round(Number(prodRes.rows[0].stock_qty) || 0));
-              revertedQty = Math.max(0, curQty + delta);
+              revertedQty = Math.max(0, prevQty + delta);
             }
+            const nextUnavailable = syncUnavailableVariantsWithStock({
+              variants: safeJsonParse(row.variants_json, ['Стандарт']),
+              unavailableVariants: safeJsonParse(row.unavailable_variants_json, []),
+              prevVariantStock: prevVStock,
+              nextVariantStock: vStock,
+              prevStockQty: prevQty,
+              nextStockQty: revertedQty
+            });
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
-              args: [revertedQty, JSON.stringify(vStock), target.productId]
+              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ?, unavailable_variants_json = ? WHERE id = ?`,
+              args: [revertedQty, JSON.stringify(vStock), JSON.stringify(nextUnavailable), target.productId]
             });
           }
         }
@@ -610,19 +645,16 @@ export default async function handler(req, res) {
         const stmts = [{ sql: `DELETE FROM accounting_entries`, args: [] }];
         if (stockDeltaByProduct.size > 0) {
           const prodRows = await db.execute(
-            `SELECT id, stock_qty, variant_stock_json FROM products LIMIT 1000`
+            `SELECT id, variants_json, unavailable_variants_json, stock_qty, variant_stock_json FROM products LIMIT 1000`
           );
           const stockMap = new Map();
           for (const r of prodRows.rows) {
-            let vStock = {};
-            try {
-              vStock = sanitizeVariantStockMap(JSON.parse(r.variant_stock_json || '{}'));
-            } catch {
-              vStock = {};
-            }
+            const vStock = sanitizeVariantStockMap(safeJsonParse(r.variant_stock_json, {}));
             stockMap.set(r.id, {
               qty: Math.max(0, Math.round(Number(r.stock_qty) || 0)),
-              vStock
+              vStock,
+              variants: safeJsonParse(r.variants_json, ['Стандарт']),
+              unavailableVariants: safeJsonParse(r.unavailable_variants_json, [])
             });
           }
           for (const [prodId, rec] of stockDeltaByProduct.entries()) {
@@ -642,9 +674,17 @@ export default async function handler(req, res) {
             const nextQty = usedVariantRollback
               ? sumVariantStockQty(nextVStock)
               : Math.max(0, cur.qty + rec.total);
+            const nextUnavailable = syncUnavailableVariantsWithStock({
+              variants: cur.variants,
+              unavailableVariants: cur.unavailableVariants,
+              prevVariantStock: cur.vStock,
+              nextVariantStock: nextVStock,
+              prevStockQty: cur.qty,
+              nextStockQty: nextQty
+            });
             stmts.push({
-              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
-              args: [nextQty, JSON.stringify(nextVStock), prodId]
+              sql: `UPDATE products SET stock_qty = ?, variant_stock_json = ?, unavailable_variants_json = ? WHERE id = ?`,
+              args: [nextQty, JSON.stringify(nextVStock), JSON.stringify(nextUnavailable), prodId]
             });
           }
         }
@@ -711,9 +751,33 @@ export default async function handler(req, res) {
           return res.status(400).json({ ok: false, error: 'Некорректная цена или остаток' });
         }
 
+        const existingProdRes = await db.execute({
+          sql: `SELECT variants_json, unavailable_variants_json, stock_qty, variant_stock_json FROM products WHERE id = ? LIMIT 1`,
+          args: [productId]
+        });
+        const existingRow = existingProdRes.rows[0];
+        if (!existingRow) {
+          return res.status(404).json({ ok: false, error: 'Товар не найден' });
+        }
+
+        const nextUnavailable = syncUnavailableVariantsWithStock({
+          variants: safeJsonParse(existingRow.variants_json, ['Стандарт']),
+          unavailableVariants: safeJsonParse(existingRow.unavailable_variants_json, []),
+          prevVariantStock: safeJsonParse(existingRow.variant_stock_json, {}),
+          nextVariantStock: variantStock,
+          prevStockQty: Math.max(0, Math.round(Number(existingRow.stock_qty) || 0)),
+          nextStockQty: stockQty
+        });
+
         await db.execute({
-          sql: `UPDATE products SET cost_price = ?, stock_qty = ?, variant_stock_json = ? WHERE id = ?`,
-          args: [costPrice, stockQty, JSON.stringify(variantStock), productId]
+          sql: `UPDATE products SET cost_price = ?, stock_qty = ?, variant_stock_json = ?, unavailable_variants_json = ? WHERE id = ?`,
+          args: [
+            costPrice,
+            stockQty,
+            JSON.stringify(variantStock),
+            JSON.stringify(nextUnavailable),
+            productId
+          ]
         });
 
         const [entriesRes, productsRes] = await Promise.all([
