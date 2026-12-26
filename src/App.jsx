@@ -1,3 +1,4 @@
+import { firstAvailableVariant, isAvailable } from '../lib/stock';
 import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { Plus, MessageCircle, SearchX, Package, AlertCircle, X, ShoppingBag, Check, ArrowUp } from 'lucide-react';
 import { store, reconcileCartWithProducts } from './utils/store';
@@ -277,6 +278,7 @@ export default function App() {
         const serverInfo = data.infoItems || [];
         const serverSettings = data.settings || settings;
         setProducts(serverProducts);
+        setSelectedProduct((prev) => prev && (serverProducts.find((p) => p.id === prev.id) || null));
         setInfoItems(serverInfo);
         if (data.settings) setSettings(data.settings);
         store.saveCatalogCache({
@@ -293,7 +295,7 @@ export default function App() {
             serverProducts
           );
           if (removedNames.length > 0) {
-            setCartNotice(`Убраны из корзины (нет в каталоге): ${removedNames.join(', ')}`);
+            setCartNotice(`Убраны из корзины (нет в наличии): ${removedNames.join(', ')}`);
           } else if (priceUpdated) {
             setCartNotice('Цены в корзине обновлены по актуальному каталогу.');
           }
@@ -454,6 +456,7 @@ export default function App() {
     const list = products.filter((p) => {
       if (activeCategory !== 'all' && p.category !== activeCategory) return false;
       if (activeBrand !== 'all' && String(p.brand || '').trim() !== activeBrand) return false;
+      if (availabilityFilter === 'in_stock' && !firstAvailableVariant(p)) return false;
       if (availabilityFilter !== 'all' && p.availability !== availabilityFilter) return false;
 
       if (query) {
@@ -513,6 +516,7 @@ export default function App() {
 
   const handleAddToCart = useCallback((product, variant, quantity = 1) => {
     const chosenVariant = variant || product.variants?.[0] || 'Стандарт';
+    if (!isAvailable(product, chosenVariant)) return;
     const addQty = Math.max(1, Math.min(99, Number(quantity) || 1));
     setCart((prev) => {
       const existingIndex = prev.findIndex(
@@ -577,7 +581,8 @@ export default function App() {
 
   const handleCreateOrder = useCallback(
     async (cartItems, comment = '') => {
-      if (!dbConfigured || !tg?.initData) return null;
+      if (!tg?.initData) throw new Error('Для оформления откройте магазин в Telegram.');
+      if (!dbConfigured) throw new Error('Не удалось проверить наличие. Обновите каталог.');
       const res = await sendOrderAction('create_order', {
         items: cartItems.map((i) => ({
           productId: i.product.id,
@@ -1192,6 +1197,7 @@ export default function App() {
         settings={settings}
         confirmedLevel={confirmedLevel}
         onCreateOrder={handleCreateOrder}
+        onRefresh={() => syncCatalogFromServer(true, { silent: true })}
         onUpdateQuantity={handleUpdateCartQuantity}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}

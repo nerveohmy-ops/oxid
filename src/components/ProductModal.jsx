@@ -1,3 +1,4 @@
+import { firstAvailableVariant, isAvailable } from '../../lib/stock';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X,
@@ -30,11 +31,7 @@ export default function ProductModal({
 }) {
   const variantsList =
     product?.variants && product.variants.length > 0 ? product.variants : ['Стандарт'];
-  const unavailableSet = new Set(
-    Array.isArray(product?.unavailableVariants) ? product.unavailableVariants : []
-  );
-  const firstAvailable = variantsList.find((v) => !unavailableSet.has(v)) || variantsList[0];
-
+  const firstAvailable = firstAvailableVariant(product) || variantsList[0];
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedVariant, setSelectedVariant] = useState(firstAvailable);
   const [quantity, setQuantity] = useState(1);
@@ -60,13 +57,7 @@ export default function ProductModal({
 
   useEffect(() => {
     if (!product) return;
-    const nextVariants =
-      product.variants && product.variants.length > 0 ? product.variants : ['Стандарт'];
-    const nextUnavailable = new Set(
-      Array.isArray(product.unavailableVariants) ? product.unavailableVariants : []
-    );
-    const nextDefault = nextVariants.find((v) => !nextUnavailable.has(v)) || nextVariants[0];
-
+    const nextDefault = firstAvailableVariant(product) || product.variants?.[0] || 'Стандарт';
     setActiveImageIndex(0);
     setSelectedVariant(nextDefault);
     setQuantity(1);
@@ -111,8 +102,8 @@ export default function ProductModal({
 
   const currentImg = images[activeImageIndex];
   const isInStock = product.availability === 'in_stock';
-  const allVariantsOut = variantsList.every((v) => unavailableSet.has(v));
-  const selectedUnavailable = unavailableSet.has(selectedVariant);
+  const allVariantsOut = !firstAvailableVariant(product);
+  const selectedUnavailable = !isAvailable(product, selectedVariant);
   const categoryName = getCategoryName(product.category);
   const cleanManager = (managerUsername || 'shaamaannn').replace(/^@+/, '').trim() || 'shaamaannn';
   const badge = product.badge === 'hit' || product.badge === 'new' ? product.badge : '';
@@ -160,17 +151,6 @@ export default function ProductModal({
       setAddedAnimation(false);
       onClose();
     }, 450);
-  };
-
-  const handleDirectBuy = () => {
-    haptic.medium();
-    const priceLabel = priceNum > 0 ? formatPrice(priceNum * quantity) : 'уточнить стоимость';
-    const msg = [
-      'Привет! Хочу забрать позицию в OXID (личная встреча):',
-      '',
-      `• ${product.name} (${selectedVariant}) × ${quantity} — ${priceLabel}`
-    ].join('\n');
-    openManagerChat(cleanManager, msg);
   };
 
   return (
@@ -334,11 +314,7 @@ export default function ProductModal({
                   }`}
                 />
                 <span>
-                  {allVariantsOut
-                    ? 'Вкусы закончились'
-                    : isInStock
-                    ? 'В наличии'
-                    : 'Под заказ'}
+                  {!isInStock ? 'Под заказ' : allVariantsOut ? 'Нет в наличии' : 'В наличии'}
                 </span>
               </span>
 
@@ -406,7 +382,7 @@ export default function ProductModal({
               </span>
               <div className="flex flex-wrap gap-2">
                 {variantsList.map((variant) => {
-                  const isUnavailable = unavailableSet.has(variant);
+                  const isUnavailable = !isAvailable(product, variant);
                   const isActive = !isUnavailable && selectedVariant === variant;
                   return (
                     <button
@@ -511,7 +487,7 @@ export default function ProductModal({
         <div className="p-4 border-t border-white/10 bg-[#06070a] safe-pb flex flex-col sm:flex-row gap-2.5">
           <button
             type="button"
-            onClick={handleDirectBuy}
+            onClick={() => openManagerChat(cleanManager)}
             className="flex-1 py-3 px-4 rounded-xl bg-[#0d1016] border border-white/18 hover:border-white/45 text-white text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <MessageCircle className="w-4 h-4" />

@@ -1,3 +1,4 @@
+import { isAvailable } from '../lib/stock.js';
 // Public & authenticated bootstrap endpoint: GET /api/catalog
 import { authenticateRequest, ROLES } from '../lib/auth.js';
 import {
@@ -5,6 +6,7 @@ import {
   getTursoDb,
   formatTursoError,
   mapProductRow,
+  mapAccountingProductRow,
   mapInfoRow,
   readSettings,
   upsertUserProfile,
@@ -91,7 +93,7 @@ export default async function handler(req, res) {
     const includeVip = isAdminViewer || (viewerProfile?.confirmedLevel ?? 0) >= 5;
     const verMap = new Map(verRes.rows.map((r) => [r.key, String(r.value || '').trim()]));
     const rawCatalogVer = verMap.get('catalog_version') || 'v1';
-    const scopedCatalogVersion = `${rawCatalogVer}${includeVip ? '_vip' : '_std'}${isAdminViewer ? '_adm' : ''}`;
+    const scopedCatalogVersion = `${rawCatalogVer}_stock1${includeVip ? '_vip' : '_std'}${isAdminViewer ? '_adm' : ''}`;
     const serverStaffVersion = verMap.get('staff_version') || rawCatalogVer;
 
     if (knownVersion && knownVersion === scopedCatalogVersion && !isStaffPoll) {
@@ -139,9 +141,13 @@ export default async function handler(req, res) {
       staffVersion: serverStaffVersion,
       catalogUnchanged: false,
       viewerProfile,
-      products: productsRes.rows.map((row) =>
-        mapProductRow(row, { includeInternal: isAdminViewer, includeVip })
-      ),
+      products: productsRes.rows.map((row) => {
+        if (isAdminViewer) return mapProductRow(row, { includeInternal: true });
+        const product = mapAccountingProductRow(row);
+        const visible = mapProductRow(row, { includeVip });
+        visible.unavailableVariants = product.variants.filter((v) => !isAvailable(product, v));
+        return visible;
+      }),
       infoItems: infoRes.rows.map(mapInfoRow),
       settings: safeSettings
     });

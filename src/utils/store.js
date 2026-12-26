@@ -1,3 +1,4 @@
+import { isAvailable } from '../../lib/stock.js';
 // Persistent client store helpers & image compression for OXID
 
 const STORAGE_KEYS = {
@@ -85,7 +86,7 @@ export const reconcileCartWithProducts = (cartItems, serverProducts) => {
     const id = item?.product?.id;
     if (!id) continue;
     const fresh = byId.get(id);
-    if (!fresh) {
+    if (!isAvailable(fresh, item.variant)) {
       if (item.product?.name) removedNames.push(item.product.name);
       continue;
     }

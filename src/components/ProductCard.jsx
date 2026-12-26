@@ -1,3 +1,4 @@
+import { firstAvailableVariant } from '../../lib/stock';
 import React, { useState, useRef, useEffect, memo } from 'react';
 import { Heart, Check, ImageOff, Plus, Layers } from 'lucide-react';
 import { haptic } from '../utils/telegram';
@@ -26,16 +27,8 @@ function ProductCard({
   const images = Array.isArray(product.images) ? product.images : [];
   const primaryImage = images.length > 0 ? images[0] : null;
   const isInStock = product.availability === 'in_stock';
-  const variants =
-    Array.isArray(product.variants) && product.variants.length > 0
-      ? product.variants
-      : ['Стандарт'];
-  const unavailableSet = new Set(
-    Array.isArray(product.unavailableVariants) ? product.unavailableVariants : []
-  );
-  const firstAvailableVariant = variants.find((v) => !unavailableSet.has(v)) || null;
-  const allVariantsOut = variants.length > 0 && !firstAvailableVariant;
-
+  const availableVariant = firstAvailableVariant(product);
+  const allVariantsOut = !availableVariant;
   const priceNum = Number(product.price) || 0;
   const oldPriceNum = Number(product.oldPrice) || 0;
   const { unitPrice: effPriceNum, isVipPrice } = computeProductEffectiveUnitPrice(
@@ -63,7 +56,7 @@ function ProductCard({
       return;
     }
     haptic.medium();
-    onQuickAddToCart(product, firstAvailableVariant || variants[0]);
+    onQuickAddToCart(product, availableVariant);
     setJustAdded(true);
     if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
     addedTimerRef.current = setTimeout(() => setJustAdded(false), 1200);
@@ -122,7 +115,7 @@ function ProductCard({
               }`}
             />
             <span>
-              {allVariantsOut ? 'Нет вкусов' : isInStock ? 'В наличии' : 'Под заказ'}
+              {!isInStock ? 'Под заказ' : allVariantsOut ? 'Нет в наличии' : 'В наличии'}
             </span>
           </span>
           {badge === 'hit' && (

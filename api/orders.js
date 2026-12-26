@@ -1,3 +1,4 @@
+import { checkOrderStock } from '../lib/stock.js';
 // Orders & Referral Tree endpoint: GET/POST /api/orders
 import { authenticateRequest, getAdminInitDataMaxAgeSec, getBotToken, ROLES } from '../lib/auth.js';
 import { getClientIpHash, checkRateLimit } from '../lib/rateLimit.js';
@@ -283,16 +284,15 @@ export default async function handler(req, res) {
         productsById.set(mapped.id, mapped);
       }
 
+      const stockError = checkOrderStock(payload.items, productsById);
+      if (stockError) return res.status(409).json({ ok: false, error: stockError });
+
       const orderItems = [];
       let subtotal = 0;
       let totalAmount = 0;
 
-      for (const rawItem of payload.items) {
-        const productId = typeof rawItem?.productId === 'string' ? rawItem.productId.trim() : '';
+      for (const { productId, variant, quantity: qty } of payload.items) {
         const prod = productsById.get(productId);
-        if (!prod) continue;
-        const variant = String(rawItem?.variant || prod.variants?.[0] || 'Стандарт').trim().slice(0, 60);
-        const qty = Math.max(1, Math.min(99, Math.round(Number(rawItem?.quantity) || 1)));
         const baseUnitPrice = Math.max(0, Math.round(Number(prod.price) || 0));
         const { unitPrice: finalUnitPrice, isVipPrice } = computeProductEffectiveUnitPrice(
           prod,
@@ -457,12 +457,15 @@ export default async function handler(req, res) {
 
         // Record sale per item in accounting_entries & decrement variantStock
         const prodRowsRes = await db.execute(
-          `SELECT id, name, brand, price, cost_price, stock_qty, variants_json, unavailable_variants_json, variant_stock_json FROM products LIMIT 1000`
+          `SELECT id, name, brand, availability, price, cost_price, stock_qty, variants_json, unavailable_variants_json, variant_stock_json FROM products LIMIT 1000`
         );
         const prodById = new Map();
         for (const r of prodRowsRes.rows) {
           prodById.set(r.id, mapAccountingProductRow(r));
         }
+
+        const stockError = checkOrderStock(order.items, prodById);
+        if (stockError) return res.status(409).json({ ok: false, error: stockError });
 
         const buyerTag = order.username ? `@${order.username}` : `ID ${order.tgId}`;
         const rawItemsTotal = order.items.reduce((s, it) => s + Math.max(0, Number(it.lineTotal) || 0), 0);

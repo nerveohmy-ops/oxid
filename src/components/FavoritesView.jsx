@@ -1,3 +1,4 @@
+import { firstAvailableVariant } from '../../lib/stock';
 import React, { useState } from 'react';
 import { Heart, Plus, Trash2, ImageOff } from 'lucide-react';
 import { haptic } from '../utils/telegram';
@@ -123,9 +124,11 @@ export default function FavoritesView({
                     onClick={(e) => {
                       e.stopPropagation();
                       haptic.medium();
-                      onAddToCart(product, product.variants?.[0] || 'Стандарт', 1);
+                      const variant = firstAvailableVariant(product);
+                      if (variant) onAddToCart(product, variant, 1);
+                      else onSelectProduct(product);
                     }}
-                    aria-label="Добавить в корзину"
+                    aria-label={firstAvailableVariant(product) ? 'Добавить в корзину' : 'Нет в наличии'}
                     className="w-8 h-8 rounded-xl chrome-btn flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95"
                   >
                     <Plus className="w-4 h-4 stroke-[2.5]" />

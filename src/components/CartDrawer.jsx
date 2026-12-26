@@ -25,6 +25,7 @@ export default function CartDrawer({
   settings = {},
   confirmedLevel = 0,
   onCreateOrder,
+  onRefresh,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart
@@ -112,11 +113,13 @@ export default function CartDrawer({
         if (res?.order?.id) {
           createdOrderId = res.order.id;
           onClearCart?.();
-        } else if (res?.error) {
-          setSubmitError(res.error);
+        } else {
+          throw new Error(res?.error || 'Не удалось сохранить заказ');
         }
       } catch (err) {
         setSubmitError(err?.message || 'Не удалось сохранить заказ');
+        onRefresh?.();
+        return;
       } finally {
         setIsSubmitting(false);
       }
